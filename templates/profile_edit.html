@@ -18,6 +18,16 @@
   We did <em>not</em> convert those numbers. Re-enter your ₹ / month range and save to join INR matching.
 </div>
 {% endif %}
+{% if not public_demo %}
+<p class="panel" style="margin-bottom:1rem">
+  {% if current_profile and current_profile.housing_status == 'host' %}
+  <a class="btn btn-ghost btn-small" href="{{ url_for('my_flat') }}">My Flat</a>
+  <span class="hint">Edit rent, locality, and photos for your host listing.</span>
+  {% else %}
+  <span class="hint">Switch status to “I have a flat and need a flatmate” and save to unlock <strong>My Flat</strong>.</span>
+  {% endif %}
+</p>
+{% endif %}
 <form method="post" class="panel" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {% include "_profile_form.html" %}

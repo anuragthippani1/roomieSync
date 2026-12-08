@@ -192,6 +192,7 @@ def test_media_authorization_and_upload(app, client, tmp_path):
             "max_rent": "28000",
             "move_date": "2026-05-01",
             "bio": "photo test",
+            "housing_status": "seeker",
             "photo_seed": "seed_sage",
             "photo": (buf, "avatar.jpg"),
         },

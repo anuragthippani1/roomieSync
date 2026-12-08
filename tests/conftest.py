@@ -7,6 +7,7 @@ import pytest
 
 from app import create_app
 from db import get_db, init_db
+from flats import seed_fictional_flats
 from seed import seed_demo_users
 
 
@@ -26,6 +27,7 @@ def app(tmp_path):
     with application.app_context():
         init_db(application)
         seed_demo_users(get_db(), force=True)
+        seed_fictional_flats(get_db())
     yield application
 
 

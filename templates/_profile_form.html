@@ -10,6 +10,16 @@
   <div id="agent-proposals"></div>
 </div>
 
+<label>Housing status
+  <select name="housing_status" required>
+    <option value="">— choose one —</option>
+    {% for key, label in housing_statuses.items() %}
+    <option value="{{ key }}" {% if profile.housing_status == key %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <span class="hint">Shown as a badge on Discover. Hosts can attach one flat under Profile → My Flat; seekers do not show property content.</span>
+</label>
+
 <div class="grid-2">
   <label>Display name
     <input type="text" name="name" value="{{ profile.name or '' }}" required maxlength="60">

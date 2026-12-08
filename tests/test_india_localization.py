@@ -133,6 +133,7 @@ def test_legacy_non_demo_budget_excluded_until_confirmed(tmp_path):
             "max_rent": "28000",
             "move_date": (date.today() + timedelta(days=40)).isoformat(),
             "bio": "Now INR",
+            "housing_status": "seeker",
             "photo_seed": "seed_sage",
         },
         follow_redirects=True,

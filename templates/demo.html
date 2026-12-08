@@ -7,20 +7,16 @@
     <p>All passwords: <code>demo1234</code>. Demo accounts stay on this Mac only.</p>
   </div>
 </div>
-<section class="panel" style="margin-bottom:1rem">
-  <p class="hint" style="margin:0 0 0.75rem">Switch browse mode anytime:</p>
-  {% include "_mode_switch.html" %}
-</section>
 <section class="panel">
   <ol>
-    <li>Sign in as <strong>alex@demo.local</strong> (Aanya · Hyderabad · ₹ rents).</li>
-    <li>Open <strong>Looking for a flatmate</strong> — cards show local illustrations, custom prompts, and ₹ / month. Or switch to <strong>Looking for a flat</strong> for fictional Hyderabad listings / My Flat.</li>
+    <li>Sign in as <strong>alex@demo.local</strong> (Aanya · Hyderabad · seeker · ₹ rents).</li>
+    <li>Open <strong>Discover</strong> — one people feed. Kabir is a host with his flat nested under his portrait; badges show seeker vs host.</li>
     <li><strong>Like</strong> a prompt or habit answer on Kabir (<code>casey@demo.local</code>), or <strong>Pass</strong> someone else.</li>
-    <li>Sign out → sign in as <strong>casey@demo.local</strong> → open <strong>Likes You</strong> → like Aanya back.</li>
+    <li>Sign out → sign in as <strong>casey@demo.local</strong> → open <strong>Likes You</strong> → like Aanya back. Hosts manage listings under <strong>Profile → My Flat</strong>.</li>
     <li>Open <strong>Chat</strong>. Try <strong>Unmatch</strong> (revokes chat) or <strong>Block</strong> / <strong>Report</strong> (local only).</li>
-    <li>New signup: propose habits from a note, add prompts, optional photo upload, then save rents in ₹.</li>
+    <li>New signup: choose seeker/host status, propose habits, add prompts, optional photo, then save rents in ₹.</li>
   </ol>
-  <p class="hint">Other demos: jordan@, sam@, riley@ @demo.local (Jiya, Samar, Rhea).</p>
+  <p class="hint">Other demos: jordan@, sam@, riley@ @demo.local (Jiya, Samar, Rhea) — seekers by default.</p>
   <a class="btn btn-primary" href="{{ url_for('login') }}">Sign in</a>
 </section>
 {% endblock %}

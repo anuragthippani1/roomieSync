@@ -2,6 +2,17 @@
 
 Local roommate-matching prototype with Hinge-inspired interaction patterns (like a specific answer/prompt with a note; mutual likes unlock chat) — original branding and roommate-focused prompts. Flask + SQLite.
 
+## Product model (people Discover)
+
+- **One Discover feed of people** — no separate flats catalogue and no looking-for-flat / mode-switch UI.
+- Each person self-selects a persisted **housing status** on onboarding and profile edit:
+  - **Looking for a flat** (seeker)
+  - **I have a flat and need a flatmate** (host)
+- Badges appear on Discover cards and person detail. Portrait stays first.
+- Hosts may attach **one flat** (₹ rent, locality, photos) shown inside that same person card/profile. Seekers never show property content.
+- Local listing edit/upload lives under **Profile → My Flat** (ownership + authorized media). Switching to seeker **hides** a listing (`active=0`) without deleting rows or uploads; legacy `/flats` and `/flats/<id>` only redirect to Discover or a permitted owner profile.
+- Matching and chat behaviour are unchanged.
+
 ## Local run (unchanged)
 
 ```bash
@@ -18,7 +29,7 @@ Do **not** set `ROOMIESYNC_PUBLIC_DEMO` for normal local use.
 
 ### Local demo path
 
-Password for local demos: **`demo1234`** (`alex@demo.local` / Aanya ↔ `casey@demo.local` / Kabir, Hyderabad, ₹ / month).
+Password for local demos: **`demo1234`** (`alex@demo.local` / Aanya · seeker ↔ `casey@demo.local` / Kabir · host with My Flat, Hyderabad, ₹ / month).
 
 ## PUBLIC DEMO (hosted / Render)
 
@@ -27,10 +38,10 @@ Clearly labeled **PUBLIC DEMO** mode for a free Render web service. It does **no
 ### What hosted mode does
 
 - Temporary per-visitor SQLite sandboxes under the system temp dir (`roomiesync_public_demo/`)
-- Seeds **fictional** Hyderabad-flavored personas only
+- Seeds **fictional** Hyderabad-flavored personas only — **Meera** seeker, **Arjun** host (portrait first, interior + ₹ rent nested on his card); no unowned free-floating listings
 - Persona switch via CSRF `POST /public-demo/persona`
 - Answer likes + mutual match + **canned chat choices only**
-- Blocks: signup, password login, photo uploads, editable free-text profiles, free-text reports, free-text messages, onboarding agent / external LLM calls
+- Blocks: signup, password login, photo uploads, editable free-text profiles, free-text reports, free-text messages, onboarding agent / external LLM calls, My Flat writes
 - Banner: **Hyderabad beta — coming soon** (no email capture)
 - UI states that **demo state can reset**
 - Ephemeral process `SECRET_KEY` (never written to disk)
@@ -67,7 +78,7 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Includes prior local coverage plus PUBLIC DEMO isolation, blocked signup/upload/text surfaces, and a Meera ↔ Arjun like/match/canned-chat path. Tests set `ROOMIESYNC_SKIP_EAGER_APP=1` so they do not open the live `instance/roomiesync.db`.
+Includes seeker/host badges, host flat grouping/photos, host-only media, non-destructive v5 migration, retired `/flats` redirects, PUBLIC DEMO isolation/guards, and a Meera ↔ Arjun like/match/canned-chat path. Tests set `ROOMIESYNC_SKIP_EAGER_APP=1` so they do not open the live `instance/roomiesync.db`.
 
 ## Trust & safety notes
 

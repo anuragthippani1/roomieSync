@@ -1,13 +1,12 @@
 {% extends "base.html" %}
 {% block title %}My Flat{% endblock %}
 {% block content %}
-{% include "_mode_switch.html" %}
 <div class="section-head">
   <div>
     <h1>{% if flat.id %}Edit my flat{% else %}Add a flat{% endif %}</h1>
-    <p>Local-only listing. Use area / locality — not a precise street address or phone number.</p>
+    <p>Shown on your Discover profile while you are a host. Use area / locality — not a precise street address or phone number.</p>
   </div>
-  <a class="btn btn-ghost btn-small" href="{{ url_for('flats_feed') }}">Flat feed</a>
+  <a class="btn btn-ghost btn-small" href="{{ url_for('profile_edit') }}">Back to profile</a>
 </div>
 
 <form method="post" class="panel" enctype="multipart/form-data">
@@ -52,7 +51,10 @@
     {% if not pillow_ok %}<span class="hint">Pillow isn’t available — photo uploads will be skipped.</span>{% endif %}
   </label>
   {% if photos %}
-  <p class="hint">Current attachments: {{ photos|length }} / 4</p>
+  <p class="hint">Current attachments: {{ photos|length }} / 4 (existing uploads are kept)</p>
+  {% endif %}
+  {% if flat.id and not flat.active %}
+  <p class="hint">This listing is currently hidden (inactive). Saving reactivates it on your host profile.</p>
   {% endif %}
   <button class="btn btn-primary" type="submit">Save flat</button>
 </form>

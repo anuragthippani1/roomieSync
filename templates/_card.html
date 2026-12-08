@@ -1,10 +1,13 @@
-{# Expects: card, show_like_forms (bool) #}
-<article class="profile-card" data-user-id="{{ card.user_id }}">
+{# Expects: card, show_like_forms (bool). Portrait first; host flat nested below. #}
+<article class="profile-card" data-user-id="{{ card.user_id }}" data-housing="{{ card.housing_status or 'seeker' }}">
   {% if card.photo_url %}
   <img class="profile-photo" src="{{ card.photo_url }}" alt="Photo for {{ card.name }}" loading="lazy" width="640" height="800">
   {% endif %}
   <div class="profile-hero">
     {% if card.fictional_persona %}<span class="fictional-pill">Fictional persona</span>{% endif %}
+    {% if card.housing_badge %}
+    <span class="housing-badge housing-badge-{{ card.housing_status }}">{{ card.housing_badge }}</span>
+    {% endif %}
     <h2>{{ card.name }}</h2>
     <p class="meta">
       {{ card.city }}{% if card.area %} · {{ card.area }}{% endif %}
@@ -18,6 +21,33 @@
     <p style="margin:0.6rem 0 0"><a class="btn btn-small btn-clay" href="{{ url_for('chat_thread', user_id=card.user_id) }}">Open private chat</a></p>
     {% endif %}
   </div>
+
+  {% if card.housing_status == 'host' and card.host_flat %}
+  {% set compact_flat = host_flat_compact if host_flat_compact is defined else true %}
+  <div class="host-flat {% if compact_flat %}host-flat-compact{% else %}host-flat-detail{% endif %}">
+    <p class="host-flat-label">Their flat</p>
+    <p class="host-flat-meta">
+      <strong>{{ card.host_flat.rent_label }}</strong>
+      · {{ card.host_flat.area }}{% if card.host_flat.city %}, {{ card.host_flat.city }}{% endif %}
+      · {{ card.host_flat.rooms }}
+    </p>
+    {% if card.host_flat.photo_urls %}
+    <div class="host-flat-gallery" aria-label="Flat photos">
+      {% set limit = 2 if compact_flat else 4 %}
+      {% for url in card.host_flat.photo_urls[:limit] %}
+      <img src="{{ url }}" alt="Interior photo {{ loop.index }} for {{ card.name }}’s flat" loading="lazy" width="320" height="200">
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if not compact_flat and card.host_flat.summary %}
+    <p class="host-flat-summary">{{ card.host_flat.summary }}</p>
+    <p class="hint">{{ card.host_flat.furnishing }} · available {{ card.host_flat.available_label }}</p>
+    {% endif %}
+    {% if card.host_flat.fictional_label %}
+    <p class="hint">{{ card.host_flat.fictional_label }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
 
   {% for prompt in card.prompts %}
   <div class="prompt-answer">

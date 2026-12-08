@@ -2,11 +2,10 @@
 {% block title %}Discover{% endblock %}
 {% block main_class %}page page-wide{% endblock %}
 {% block content %}
-{% include "_mode_switch.html" %}
 <div class="section-head">
   <div>
-    <h1>Looking for a flatmate</h1>
-    <p>Like a specific answer or prompt. Pass to hide. Mutual likes unlock chat.</p>
+    <h1>Discover</h1>
+    <p>One feed of people. Badges show who’s looking for a flat vs who has a flat. Like an answer; mutual likes unlock chat.</p>
   </div>
   {% if not public_demo %}
   <a class="btn btn-ghost btn-small" href="{{ url_for('profile_edit') }}">Edit filters</a>

@@ -91,6 +91,7 @@ def test_profile_edit_persists(client, app):
             "max_rent": "28000",
             "move_date": "2026-05-01",
             "bio": "Updated bio for tests.",
+            "housing_status": "seeker",
             "prompt_key_1": "quiet_hours",
             "prompt_answer_1": "Quiet after 11 on weeknights.",
             "photo_seed": "seed_sage",

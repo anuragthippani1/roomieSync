@@ -34,6 +34,7 @@ from formatting import (
 )
 from flats import (
     FURNISHING,
+    HOUSING_STATUS,
     MAX_FLAT_PHOTOS,
     ROOMS,
     flat_card_dict,
@@ -193,7 +194,7 @@ def create_app(test_config=None):
                 ),
                 "info",
             )
-            return redirect(url_for("flats_feed"))
+            return redirect(url_for("discover") if authed else url_for("public_demo_home"))
         return None
 
     def wants_json_request():
@@ -334,10 +335,6 @@ def create_app(test_config=None):
         ).fetchone()
         return bool(like)
 
-    def discover_mode():
-        mode = session.get("discover_mode", "flatmate")
-        return mode if mode in ("flatmate", "flat") else "flatmate"
-
     def photo_url_for(profile):
         if not profile:
             return None
@@ -401,22 +398,58 @@ def create_app(test_config=None):
         return [dict(r) for r in rows]
 
     def can_view_flat(db, viewer_id, flat_row):
-        if not flat_row or not flat_row["active"]:
+        """Owner always; others only when listing is active and host profile is viewable."""
+        if not flat_row:
             return False
-        if flat_row["is_fictional"]:
-            return True
         owner_id = flat_row["owner_id"]
-        if owner_id is None:
-            return False
         if viewer_id and owner_id == viewer_id:
             return True
+        if not flat_row["active"] or owner_id is None:
+            return False
+        host = db.execute(
+            "SELECT housing_status FROM profiles WHERE user_id = ?", (owner_id,)
+        ).fetchone()
+        if not host or host["housing_status"] != "host":
+            return False
         if viewer_id and is_blocked(db, viewer_id, owner_id):
             return False
-        return True
+        if not viewer_id:
+            return False
+        return can_view_media(db, viewer_id, owner_id)
+
+    def load_active_host_flat(db, owner_id):
+        row = db.execute(
+            """
+            SELECT * FROM flats
+            WHERE owner_id = ? AND active = 1
+            ORDER BY is_fictional DESC, id DESC
+            LIMIT 1
+            """,
+            (owner_id,),
+        ).fetchone()
+        if not row:
+            return None
+        photos = load_flat_photos(db, row["id"])
+        flat = flat_card_dict(row, photos, public_demo=bool(app.config.get("PUBLIC_DEMO")))
+        flat["photo_urls"] = flat_photo_urls(row["id"], photos, owner_id=row["owner_id"])
+        return flat
+
+    def hide_owned_listings(db, user_id):
+        """Seeker switch: deactivate owned flats without deleting rows or upload files."""
+        db.execute(
+            """
+            UPDATE flats SET active = 0, updated_at = ?
+            WHERE owner_id = ? AND active = 1
+            """,
+            (utc_now(), user_id),
+        )
 
     def public_card(profile, report=None, liked_targets=None, prompts=None):
         liked_targets = liked_targets or set()
         prompts = prompts or []
+        status = profile.get("housing_status") or "seeker"
+        if status not in HOUSING_STATUS:
+            status = "seeker"
         card = {
             "user_id": profile["user_id"],
             "name": profile["name"],
@@ -438,6 +471,9 @@ def create_app(test_config=None):
             "move_date_label": format_date_in(profile["move_date"]),
             "gender": profile["gender"],
             "prefer": profile["prefer"],
+            "housing_status": status,
+            "housing_badge": HOUSING_STATUS[status],
+            "host_flat": None,
             "budget_inr_confirmed": bool(profile.get("budget_inr_confirmed", 1)),
             "photo_url": photo_url_for(profile),
             "fictional_persona": bool(
@@ -447,6 +483,8 @@ def create_app(test_config=None):
             "answers": [],
             "prompts": prompts,
         }
+        if status == "host":
+            card["host_flat"] = load_active_host_flat(get_db(), profile["user_id"])
         for key in ("sleep", "guests", "clean", "work", "pets", "cooking", "bio"):
             if profile.get(key):
                 card["answers"].append(
@@ -556,6 +594,9 @@ def create_app(test_config=None):
             f"UPDATE profiles SET {cols} WHERE user_id = ?",
             (*data.values(), user_id),
         )
+        # Changing to seeker hides listings without deleting rows or upload files.
+        if data.get("housing_status") == "seeker":
+            hide_owned_listings(db, user_id)
         save_prompts(db, user_id, prompt_answers)
         db.commit()
         return data, []
@@ -812,24 +853,7 @@ def create_app(test_config=None):
         folder = Path(app.config["UPLOAD_FOLDER"])
         return send_from_directory(folder, filename)
 
-    @app.route("/discover/mode", methods=["POST"])
-    @csrf_protect
-    def set_discover_mode():
-        mode = (request.form.get("mode") or "").strip()
-        if mode not in ("flatmate", "flat"):
-            flash("Pick Looking for a flatmate or Looking for a flat.", "error")
-            return redirect(request.referrer or url_for("index"))
-        session["discover_mode"] = mode
-        if mode == "flat":
-            if g.user:
-                return redirect(url_for("flats_feed"))
-            # Landing/demo visitors can still preview the public switch target.
-            return redirect(url_for("flats_feed") if app.config.get("PUBLIC_DEMO") else url_for("login"))
-        if g.user:
-            return redirect(url_for("discover"))
-        return redirect(url_for("login") if not app.config.get("PUBLIC_DEMO") else url_for("public_demo_home"))
-
-    # —— Discover ——
+    # —— Discover (one people feed) ——
     @app.route("/discover")
     @login_required
     @onboarding_required
@@ -845,9 +869,6 @@ def create_app(test_config=None):
             """,
             (g.user["id"],),
         ).fetchall()
-
-        if discover_mode() == "flat":
-            return redirect(url_for("flats_feed"))
 
         cards = []
         for row in rows:
@@ -1296,70 +1317,66 @@ def create_app(test_config=None):
     def demo_info():
         return render_template("demo.html")
 
-    # —— Flats ——
+    # —— Retired flats catalogue: redirect only (no standalone listings) ——
     @app.route("/flats")
     def flats_feed():
-        session["discover_mode"] = "flat"
-        db = get_db()
-        viewer_id = g.user["id"] if g.user else None
-        if not app.config.get("PUBLIC_DEMO") and g.user is None:
-            flash("Sign in to browse flats, or use the local demo accounts.", "info")
-            return redirect(url_for("login", next="/flats"))
-        if app.config.get("PUBLIC_DEMO") and g.user is None:
-            return redirect(url_for("public_demo_home"))
-
-        rows = db.execute(
-            """
-            SELECT * FROM flats
-            WHERE active = 1
-            ORDER BY is_fictional DESC, id ASC
-            """
-        ).fetchall()
-        cards = []
-        for row in rows:
-            if not can_view_flat(db, viewer_id, row):
-                continue
-            # In public demo, only fictional browse examples.
-            if app.config.get("PUBLIC_DEMO") and not row["is_fictional"]:
-                continue
-            photos = load_flat_photos(db, row["id"])
-            card = flat_card_dict(row, photos, public_demo=bool(app.config.get("PUBLIC_DEMO")))
-            card["photo_urls"] = flat_photo_urls(row["id"], photos, owner_id=row["owner_id"])
-            cards.append(card)
-
-        own = None
-        if g.user and not app.config.get("PUBLIC_DEMO"):
-            own_row = db.execute(
-                "SELECT * FROM flats WHERE owner_id = ? AND is_fictional = 0 ORDER BY id DESC LIMIT 1",
-                (g.user["id"],),
-            ).fetchone()
-            if own_row:
-                own = dict(own_row)
-
-        return render_template(
-            "flats.html",
-            flats=cards,
-            own_flat=own,
-            public_demo=bool(app.config.get("PUBLIC_DEMO")),
-        )
+        if g.user is None:
+            if app.config.get("PUBLIC_DEMO"):
+                return redirect(url_for("public_demo_home"))
+            flash("Sign in to open Discover.", "info")
+            return redirect(url_for("login", next="/discover"))
+        return redirect(url_for("discover"))
 
     @app.route("/flats/<int:flat_id>")
     def flat_detail(flat_id):
+        """Legacy URL → Discover or the host's person profile when permitted."""
+        if g.user is None:
+            if app.config.get("PUBLIC_DEMO"):
+                return redirect(url_for("public_demo_home"))
+            return redirect(url_for("login", next="/discover"))
+
         db = get_db()
-        viewer_id = g.user["id"] if g.user else None
-        if not app.config.get("PUBLIC_DEMO") and g.user is None:
-            return redirect(url_for("login", next=f"/flats/{flat_id}"))
         row = db.execute("SELECT * FROM flats WHERE id = ?", (flat_id,)).fetchone()
-        if not row or not can_view_flat(db, viewer_id, row):
-            flash("Flat not available.", "error")
-            return redirect(url_for("flats_feed"))
-        if app.config.get("PUBLIC_DEMO") and not row["is_fictional"]:
-            flash("Only fictional listings are shown in PUBLIC DEMO.", "info")
-            return redirect(url_for("flats_feed"))
-        photos = load_flat_photos(db, flat_id)
-        card = flat_card_dict(row, photos, public_demo=bool(app.config.get("PUBLIC_DEMO")))
-        card["photo_urls"] = flat_photo_urls(flat_id, photos, owner_id=row["owner_id"])
-        return render_template("flat_detail.html", flat=card)
+        if not row or row["owner_id"] is None:
+            return redirect(url_for("discover"))
+
+        owner_id = row["owner_id"]
+        if owner_id == g.user["id"]:
+            # Never reopen a standalone listing; hosts land on My Flat, seekers on Profile.
+            if g.profile and g.profile.get("housing_status") == "host":
+                return redirect(url_for("my_flat"))
+            return redirect(url_for("profile_edit"))
+
+        if not row["active"]:
+            return redirect(url_for("discover"))
+
+        host = db.execute(
+            "SELECT housing_status FROM profiles WHERE user_id = ?", (owner_id,)
+        ).fetchone()
+        if not host or host["housing_status"] != "host":
+            return redirect(url_for("discover"))
+
+        if is_blocked(db, g.user["id"], owner_id):
+            return redirect(url_for("discover"))
+
+        other = fetch_profile(db, owner_id, g.user["id"])
+        if not other:
+            return redirect(url_for("discover"))
+        me = matching_dict(g.profile) if g.profile else None
+        if me and matching.compatible(me, matching_dict(other)):
+            return redirect(url_for("person", user_id=owner_id))
+        # Likes either way can still open the person profile.
+        like = db.execute(
+            """
+            SELECT 1 FROM likes
+            WHERE (liker_id = ? AND liked_id = ?) OR (liker_id = ? AND liked_id = ?)
+            LIMIT 1
+            """,
+            (g.user["id"], owner_id, owner_id, g.user["id"]),
+        ).fetchone()
+        if like:
+            return redirect(url_for("person", user_id=owner_id))
+        return redirect(url_for("discover"))
 
     @app.route("/my-flat", methods=["GET", "POST"])
     @login_required
@@ -1368,10 +1385,17 @@ def create_app(test_config=None):
         if app.config.get("PUBLIC_DEMO"):
             flash(
                 "PUBLIC DEMO does not accept real listings or photo uploads. "
-                "On your Mac, signed-in users add a flat at My Flat after login.",
+                "On your Mac, hosts manage a flat under Profile → My Flat.",
                 "info",
             )
-            return redirect(url_for("flats_feed"))
+            return redirect(url_for("discover"))
+
+        if not g.profile or g.profile.get("housing_status") != "host":
+            flash(
+                "Set your status to “I have a flat and need a flatmate” in Profile to manage My Flat.",
+                "info",
+            )
+            return redirect(url_for("profile_edit"))
 
         db = get_db()
         existing = db.execute(
@@ -1428,7 +1452,7 @@ def create_app(test_config=None):
                 )
                 flat_id = cur.lastrowid
 
-            # Optional new photos (up to 4 total).
+            # Optional new photos (up to 4 total). Preserve existing uploads.
             current_count = db.execute(
                 "SELECT COUNT(*) AS c FROM flat_photos WHERE flat_id = ?", (flat_id,)
             ).fetchone()["c"]
@@ -1457,8 +1481,8 @@ def create_app(test_config=None):
                 current_count += 1
 
             db.commit()
-            flash("Flat listing saved.", "success")
-            return redirect(url_for("flat_detail", flat_id=flat_id))
+            flash("Flat listing saved. It appears on your Discover profile while you are a host.", "success")
+            return redirect(url_for("my_flat"))
 
         photos = load_flat_photos(db, existing["id"]) if existing else []
         return render_template(
@@ -1502,7 +1526,7 @@ def create_app(test_config=None):
             "public_demo": bool(app.config.get("PUBLIC_DEMO")),
             "public_personas": getattr(g, "public_personas", []) or [],
             "hyderabad_beta_label": "Hyderabad beta — coming soon",
-            "discover_mode": discover_mode(),
+            "housing_statuses": HOUSING_STATUS,
             "budget_needs_inr_review": bool(
                 g.profile
                 and not g.profile.get("budget_inr_confirmed")

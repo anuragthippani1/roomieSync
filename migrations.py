@@ -1,7 +1,7 @@
 """Non-destructive SQLite migrations. Never drops user/profile data."""
 from db import utc_now
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 MIGRATIONS = {}
 
@@ -214,4 +214,47 @@ def run_migrations(db):
             (4, utc_now()),
         )
         db.commit()
+        ver = current_version(db)
+    if ver < 5:
+        migrate_to_v5(db)
+        db.execute(
+            "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
+            (5, utc_now()),
+        )
+        db.commit()
     return current_version(db)
+
+
+def migrate_to_v5(db):
+    """Seeker/host housing_status; deactivate unowned catalogue flats without deleting uploads."""
+    _add_column(db, "profiles", "housing_status TEXT NOT NULL DEFAULT 'seeker'")
+    # Existing users with an active owned listing → host; everyone else stays seeker.
+    db.execute(
+        """
+        UPDATE profiles SET housing_status = 'host'
+        WHERE user_id IN (
+            SELECT DISTINCT owner_id FROM flats
+            WHERE owner_id IS NOT NULL AND active = 1
+        )
+        """
+    )
+    db.execute(
+        """
+        UPDATE profiles SET housing_status = 'seeker'
+        WHERE housing_status NOT IN ('seeker', 'host')
+        """
+    )
+    # Soft-retire free-floating catalogue rows (no owner). Keep rows/photos for safety.
+    db.execute(
+        """
+        UPDATE flats SET active = 0
+        WHERE owner_id IS NULL AND active = 1
+        """
+    )
+    # Align known demo personas after column exists.
+    try:
+        from flats import seed_fictional_flats
+
+        seed_fictional_flats(db)
+    except Exception:
+        db.commit()

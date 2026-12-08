@@ -2,10 +2,12 @@
 import re
 from datetime import date
 
+from flats import HOUSING_STATUS
 from matching import CHOICES, FIELDS
 
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 LIKEABLE_FIELDS = ("sleep", "guests", "clean", "work", "pets", "cooking", "bio", "hours", "company")
+HOUSING_STATUSES = tuple(HOUSING_STATUS.keys())
 
 
 def normalize_email(email):
@@ -109,6 +111,14 @@ def validate_profile(form, partial=False):
     data["guests_strict"] = 1 if str(form.get("guests_strict", "")).lower() in ("1", "true", "on", "yes") else 0
     data["sleep_strict"] = 1 if str(form.get("sleep_strict", "")).lower() in ("1", "true", "on", "yes") else 0
 
+    housing = (form.get("housing_status") or "").strip()
+    if not housing and partial:
+        pass
+    elif housing not in HOUSING_STATUSES:
+        errors.append("Choose whether you are looking for a flat or have a flat and need a flatmate.")
+    else:
+        data["housing_status"] = housing
+
     return data, errors
 
 
@@ -117,6 +127,8 @@ def profile_ready(profile):
         return False
     required = ("name", "city", "move_date", "gender", "prefer", "sleep", "guests", "clean", "pets", "work", "cooking")
     if any(not str(profile.get(k, "")).strip() for k in required):
+        return False
+    if profile.get("housing_status") not in HOUSING_STATUSES:
         return False
     try:
         min_r = int(profile["min_rent"])
