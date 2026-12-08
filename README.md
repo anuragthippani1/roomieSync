@@ -101,9 +101,8 @@ Includes seeker/host badges, host flat grouping/photos, host-only media, non-des
 
 ### Free hosted beta (optional)
 
-Keep the Render web service on Free and provision a **new Turso Database**
-(not a legacy libSQL database). Do not upload the local demo database. Set
-`TURSO_DATABASE_URL` (a `turso://` URL), `TURSO_AUTH_TOKEN`, and a stable random
+Keep the Render web service on Free and provision a **new, empty Turso Cloud database**. Do not upload the local demo database. Set
+`TURSO_DATABASE_URL` (a `turso://` or `libsql://` URL), `TURSO_AUTH_TOKEN`, and a stable random
 `ROOMIESYNC_SECRET` of at least 48 characters as private Render environment
 variables. Never commit these values. After validating the database connection
 and signup flow, set `ROOMIESYNC_HOSTED_BETA=1`. Without this flag the public
