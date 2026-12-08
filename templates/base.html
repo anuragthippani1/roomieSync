@@ -7,8 +7,15 @@
   <title>{% block title %}{{ app_name }}{% endblock %} · Flatmate</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
 </head>
-<body>
+<body class="{% if public_demo %}is-public-demo{% endif %}">
   <div class="grain" aria-hidden="true"></div>
+  {% if public_demo %}
+  <div class="public-demo-banner" role="status">
+    <strong>PUBLIC DEMO</strong>
+    <span>{{ hyderabad_beta_label }}</span>
+    <span>Fictional data only · sandbox can reset · no real signups</span>
+  </div>
+  {% endif %}
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">
       <span class="brand-mark" aria-hidden="true"></span>
@@ -22,10 +29,14 @@
       <a href="{{ url_for('discover') }}" class="{% if request.endpoint == 'discover' %}is-active{% endif %}">Discover</a>
       <a href="{{ url_for('likes_inbox') }}" class="{% if request.endpoint == 'likes_inbox' %}is-active{% endif %}">Likes You</a>
       <a href="{{ url_for('chat_list') }}" class="{% if request.endpoint in ('chat_list','chat_thread') %}is-active{% endif %}">Chat</a>
+      {% if public_demo %}
+      <a href="{{ url_for('public_demo_home') }}" class="{% if request.endpoint == 'public_demo_home' %}is-active{% endif %}">Personas</a>
+      {% else %}
       <a href="{{ url_for('profile_edit') }}" class="{% if request.endpoint == 'profile_edit' %}is-active{% endif %}">Profile</a>
+      {% endif %}
       <form class="inline" method="post" action="{{ url_for('logout') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button type="submit" class="linkish">Sign out</button>
+        <button type="submit" class="linkish">{% if public_demo %}Clear persona{% else %}Sign out{% endif %}</button>
       </form>
     </nav>
     {% endif %}
@@ -50,12 +61,20 @@
     <a href="{{ url_for('discover') }}" class="{% if request.endpoint == 'discover' %}is-active{% endif %}"><span>Discover</span></a>
     <a href="{{ url_for('likes_inbox') }}" class="{% if request.endpoint == 'likes_inbox' %}is-active{% endif %}"><span>Likes</span></a>
     <a href="{{ url_for('chat_list') }}" class="{% if request.endpoint in ('chat_list','chat_thread') %}is-active{% endif %}"><span>Chat</span></a>
+    {% if public_demo %}
+    <a href="{{ url_for('public_demo_home') }}" class="{% if request.endpoint == 'public_demo_home' %}is-active{% endif %}"><span>Personas</span></a>
+    {% else %}
     <a href="{{ url_for('profile_edit') }}" class="{% if request.endpoint == 'profile_edit' %}is-active{% endif %}"><span>Profile</span></a>
+    {% endif %}
   </nav>
   {% endif %}
 
   <footer class="site-foot">
+    {% if public_demo %}
+    <p>PUBLIC DEMO · fictional personas · per-visitor sandbox · state may reset · {{ hyderabad_beta_label }}.</p>
+    {% else %}
     <p>Local-only prototype. Preferences are stated, never inferred. Reports stay on this Mac.</p>
+    {% endif %}
   </footer>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
   {% block scripts %}{% endblock %}

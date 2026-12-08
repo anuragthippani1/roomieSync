@@ -1,3 +1,39 @@
+.public-demo-banner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.55rem 1rem;
+  background: #1f4a38;
+  color: #f4faf6;
+  font-size: 0.85rem;
+}
+.public-demo-banner strong {
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.demo-kicker {
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--leaf-deep);
+  font-weight: 700;
+}
+.beta-pill {
+  display: inline-flex;
+  margin: 0.75rem 0 0;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(196, 107, 58, 0.14);
+  color: var(--warn);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
 :root {
   --ink: #1c241c;
   --ink-soft: #3d4a3d;

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}PUBLIC DEMO{% endblock %}
+{% block content %}
+<section class="panel" style="margin-top:1rem">
+  <p class="demo-kicker">PUBLIC DEMO</p>
+  <h1 style="font-family:var(--font-display);margin:0.2rem 0 0.5rem">Try RoomieSync with fictional personas</h1>
+  <p class="hint">
+    This hosted preview uses a private temporary sandbox for your browser session.
+    No real signups, no password login, no photo uploads, and no free-text chat.
+    <strong>Demo state can reset</strong> as sandboxes expire.
+  </p>
+  <p class="beta-pill">{{ hyderabad_beta_label }} — not collecting emails</p>
+
+  {% if active_user %}
+  <p style="margin:1rem 0 0.5rem">Active persona: <strong>{{ active_user.email }}</strong></p>
+  <a class="btn btn-primary btn-small" href="{{ url_for('discover') }}">Continue to Discover</a>
+  {% endif %}
+
+  <h2 style="font-family:var(--font-display);font-size:1.25rem;margin:1.5rem 0 0.75rem">Switch persona</h2>
+  <div class="card-stack">
+    {% for p in personas %}
+    <form method="post" action="{{ url_for('public_demo_switch_persona') }}" class="list-item" style="display:flex;justify-content:space-between;gap:1rem;align-items:center">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="persona" value="{{ p.key }}">
+      <div>
+        <strong>{{ p.name }}</strong>
+        <span class="hint" style="display:block">{{ p.city }}{% if p.area %} · {{ p.area }}{% endif %} · fictional</span>
+      </div>
+      <button class="btn btn-primary btn-small" type="submit">
+        {% if active_user and active_user.id == p.id %}Current{% else %}Use {{ p.name }}{% endif %}
+      </button>
+    </form>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

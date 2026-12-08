@@ -1,3 +1,8 @@
+import os
+
+# Prevent importing app.py from opening/mutating the Mac's live instance DB.
+os.environ["ROOMIESYNC_SKIP_EAGER_APP"] = "1"
+
 import pytest
 
 from app import create_app
@@ -30,8 +35,14 @@ def client(app):
 
 
 def csrf_token(client):
-    # Hitting any page establishes a session CSRF token via before_request.
-    client.get("/login")
+    # Hitting a safe page establishes a session CSRF token via before_request.
+    # Prefer /healthz so PUBLIC DEMO (which blocks /login) still works.
+    client.get("/healthz")
+    with client.session_transaction() as sess:
+        token = sess.get("_csrf")
+    if token:
+        return token
+    client.get("/")
     with client.session_transaction() as sess:
         return sess.get("_csrf")
 

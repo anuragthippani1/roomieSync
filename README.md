@@ -1,8 +1,8 @@
 # RoomieSync V2 (Flatmate)
 
-Local roommate-matching prototype with Hinge-inspired interaction patterns (like a specific answer/prompt with a note; mutual likes unlock chat) — original branding and roommate-focused prompts. Flask + SQLite, localhost only.
+Local roommate-matching prototype with Hinge-inspired interaction patterns (like a specific answer/prompt with a note; mutual likes unlock chat) — original branding and roommate-focused prompts. Flask + SQLite.
 
-## Run
+## Local run (unchanged)
 
 ```bash
 cd /path/to/Flatmate
@@ -12,23 +12,53 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open **http://127.0.0.1:5001** (override with `ROOMIESYNC_PORT`). Binds to `127.0.0.1` only.
+Open **http://127.0.0.1:5001** (override with `ROOMIESYNC_PORT`). Binds to `127.0.0.1` only. Uses `instance/roomiesync.db` and a persisted `instance/secret_key`.
 
-On first launch V2 runs **non-destructive migrations** (prompts, passes, blocks, reports, photo columns). Existing users/profiles are preserved. A random session secret is stored at `instance/secret_key` (or set `ROOMIESYNC_SECRET`).
+Do **not** set `ROOMIESYNC_PUBLIC_DEMO` for normal local use.
 
-Optional: `ROOMIESYNC_OLLAMA_MODEL=…` for local LLM agents (still confirmation-before-save).
+### Local demo path
 
-## Demo path (V2)
+Password for local demos: **`demo1234`** (`alex@demo.local` ↔ `casey@demo.local`, etc.)
 
-Password for all demos: **`demo1234`**
+## PUBLIC DEMO (hosted / Render)
 
-1. Sign in as `alex@demo.local` → **Discover** (illustrations + custom prompts).
-2. **Like** a prompt/answer on Casey (optional note), or **Pass** someone.
-3. Sign in as `casey@demo.local` → **Likes You** (pending) → like Alex back → **Match**.
-4. **Chat**; try **Unmatch** (revokes chat) or **Block** / **Report** (report stays on this Mac only).
-5. Profile: optional JPEG/PNG upload (metadata stripped) or seeded local illustration.
+Clearly labeled **PUBLIC DEMO** mode for a free Render web service. It does **not** use the Mac `instance/` database or `ROOMIESYNC_DB`.
 
-Other demos: `jordan@`, `sam@`, `riley@` `@demo.local`.
+### What hosted mode does
+
+- Temporary per-visitor SQLite sandboxes under the system temp dir (`roomiesync_public_demo/`)
+- Seeds **fictional** Hyderabad-flavored personas only
+- Persona switch via CSRF `POST /public-demo/persona`
+- Answer likes + mutual match + **canned chat choices only**
+- Blocks: signup, password login, photo uploads, editable free-text profiles, free-text reports, free-text messages, onboarding agent / external LLM calls
+- Banner: **Hyderabad beta — coming soon** (no email capture)
+- UI states that **demo state can reset**
+- Ephemeral process `SECRET_KEY` (never written to disk)
+- `GET /healthz`
+
+### Exact deploy settings (you apply after review)
+
+1. Create a Render **Web Service** (free plan) from this repo when ready.
+2. Runtime: Python. Use `render.yaml` or set manually:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `pip install -r requirements.txt` |
+| Start command | `gunicorn wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 60` |
+| Health check path | `/healthz` |
+| Env `ROOMIESYNC_PUBLIC_DEMO` | `1` |
+| Env `PYTHON_VERSION` | `3.12.8` (or Render’s current 3.12.x) |
+| **Do not set** | `ROOMIESYNC_DB`, `ROOMIESYNC_SECRET` |
+
+3. WSGI entry: `wsgi.py` → `application`
+4. Single worker recommended so the in-memory secret stays consistent for that dyno.
+
+Local smoke of hosted entry (optional, uses temp sandboxes only):
+
+```bash
+ROOMIESYNC_PUBLIC_DEMO=1 ROOMIESYNC_SKIP_EAGER_APP=1 \
+  .venv/bin/gunicorn wsgi:application --bind 127.0.0.1:10000 --workers 1
+```
 
 ## Tests
 
@@ -37,20 +67,17 @@ source .venv/bin/activate
 pytest -q
 ```
 
-Covers auth/CSRF, reciprocal matching, likes/chat, agents, migrations on a DB copy, pass/unmatch/block/report, media authorization, and a two-account HTTP smoke flow.
+Includes prior local coverage plus PUBLIC DEMO isolation, blocked signup/upload/text surfaces, and a Meera ↔ Arjun like/match/canned-chat path. Tests set `ROOMIESYNC_SKIP_EAGER_APP=1` so they do not open the live `instance/roomiesync.db`.
 
 ## Trust & safety notes
 
-- Gender and traits are **self-reported only**.
-- Agents propose habits / explain matches; humans confirm before enrollment.
+- Gender and traits are **self-reported only** (local). PUBLIC DEMO personas are fictional and fixed.
 - CSRF on all mutations (forms + JSON).
-- Photos: decoded JPEG/PNG only, size-capped, re-encoded without EXIF; authorized reads; no SVG/remote URLs.
-- Demo accounts are explicitly local (`*.demo.local`).
+- Local photos: JPEG/PNG only, metadata stripped, authorized reads.
 
-## Before a public launch (not done here)
+## Still needed before a real public product launch
 
-- Production WSGI, HTTPS, hardened cookie flags, rate limits, abuse review tooling
-- Real identity/verification policy, moderation workflow beyond local reports
-- Backups, migrations in CI, dependency pinning/audits
-- Accessibility audit, content moderation for uploads, legal/privacy review
-- Do **not** bind `0.0.0.0` or ship the default local secret workflow as-is
+- Stable multi-instance secrets, HTTPS cookie flags, rate limits, abuse review
+- Real identity/verification and moderation beyond local reports
+- Durable storage/backups (Render free disks are ephemeral)
+- Legal/privacy review — PUBLIC DEMO is a sandbox preview, not production housing matching

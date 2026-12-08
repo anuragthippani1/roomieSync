@@ -32,7 +32,11 @@
         <input type="hidden" name="liked_id" value="{{ card.user_id }}">
         <input type="hidden" name="field" value="prompt">
         <input type="hidden" name="prompt_answer_id" value="{{ prompt.id }}">
+        {% if public_demo %}
+        <input type="hidden" name="note" value="">
+        {% else %}
         <input type="text" name="note" maxlength="280" placeholder="Optional note" aria-label="Note with like">
+        {% endif %}
         <button class="btn btn-small btn-primary" type="submit">Like</button>
       </form>
       {% endif %}
@@ -54,7 +58,11 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="liked_id" value="{{ card.user_id }}">
         <input type="hidden" name="field" value="{{ answer.field }}">
+        {% if public_demo %}
+        <input type="hidden" name="note" value="">
+        {% else %}
         <input type="text" name="note" maxlength="280" placeholder="Optional note" aria-label="Note with like">
+        {% endif %}
         <button class="btn btn-small btn-primary" type="submit">Like</button>
       </form>
       {% endif %}

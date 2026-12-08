@@ -72,7 +72,9 @@ def utc_now():
 
 def get_db():
     if "db" not in g:
-        conn = sqlite3.connect(current_app.config["DATABASE"])
+        # PUBLIC DEMO may set g.database_path to a per-visitor sandbox file.
+        path = getattr(g, "database_path", None) or current_app.config["DATABASE"]
+        conn = sqlite3.connect(path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         g.db = conn

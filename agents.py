@@ -4,6 +4,16 @@ from urllib.request import Request, urlopen
 from matching import CHOICES
 
 def local_model(system, payload):
+    # PUBLIC DEMO never calls external/local network LLM endpoints.
+    try:
+        from flask import current_app, has_app_context
+
+        if has_app_context() and current_app.config.get("PUBLIC_DEMO"):
+            return None
+    except Exception:
+        pass
+    if os.environ.get("ROOMIESYNC_PUBLIC_DEMO", "").strip().lower() in ("1", "true", "yes", "on"):
+        return None
     model = os.environ.get("ROOMIESYNC_OLLAMA_MODEL", "").strip()
     if not model:
         return None

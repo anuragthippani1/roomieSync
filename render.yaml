@@ -1,0 +1,17 @@
+# Free-tier Render Web Service blueprint for RoomieSync PUBLIC DEMO.
+# Review before applying. Does not create accounts by itself when committed locally.
+services:
+  - type: web
+    name: roomiesync-public-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 60
+    healthCheckPath: /healthz
+    envVars:
+      - key: ROOMIESYNC_PUBLIC_DEMO
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      # SECRET_KEY is generated in-process for PUBLIC DEMO and never stored.
+      # Do not set ROOMIESYNC_DB or ROOMIESYNC_SECRET on the service.

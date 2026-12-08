@@ -1,4 +1,5 @@
 """RoomieSync V2 — local roommate matching with Hinge-inspired interaction patterns."""
+import os
 from functools import wraps
 from pathlib import Path
 
@@ -17,9 +18,12 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import secrets
+
 import agents
 import matching
-from config import BASE_DIR, Config
+import public_demo
+from config import Config
 from db import close_db, get_db, init_db, row_to_profile, utc_now
 from media import (
     delete_photo_file,
@@ -60,28 +64,63 @@ def create_app(test_config=None):
         app.config.update(test_config)
         # Tests may inject SECRET_KEY; avoid rewriting the shared secret file.
 
+    public_mode = bool(app.config.get("PUBLIC_DEMO")) or public_demo.env_public_demo()
+    if public_mode:
+        app.config["PUBLIC_DEMO"] = True
+        # Ephemeral secret for hosted demo — never written to disk.
+        if not (test_config and test_config.get("SECRET_KEY")):
+            app.config["SECRET_KEY"] = secrets.token_urlsafe(48)
+        if not app.config.get("PUBLIC_DEMO_ROOT"):
+            import tempfile
+
+            root = Path(tempfile.gettempdir()) / "roomiesync_public_demo"
+            root.mkdir(parents=True, exist_ok=True)
+            app.config["PUBLIC_DEMO_ROOT"] = str(root)
+        # Ignore any local/env DB path in public mode.
+        app.config["DATABASE"] = str(Path(app.config["PUBLIC_DEMO_ROOT"]) / "_unused_placeholder.sqlite")
+        app.config["INSTANCE_PATH"] = app.config["PUBLIC_DEMO_ROOT"]
+        app.config["UPLOAD_FOLDER"] = str(Path(app.config["PUBLIC_DEMO_ROOT"]) / "uploads_disabled")
+
     app.teardown_appcontext(close_db)
 
     static_dir = Path(app.root_path) / "static"
     ensure_seed_illustrations(static_dir)
 
     with app.app_context():
-        init_db(app)
-        if not app.config.get("TESTING"):
-            seed_demo_users(get_db())
+        if app.config.get("PUBLIC_DEMO"):
+            public_demo.ensure_template_db(app)
+            public_demo.cleanup_sandboxes(app)
+        else:
+            init_db(app)
+            if not app.config.get("TESTING"):
+                seed_demo_users(get_db())
+
+    def prepare_public_demo_request():
+        """Attach per-visitor sandbox DB; never opens project instance SQLite."""
+        g.database_path = None
+        g.public_personas = []
+        if not app.config.get("PUBLIC_DEMO"):
+            return None
+        if request.endpoint in ("static", "healthz"):
+            return None
+        visitor_id = public_demo.ensure_visitor_id()
+        db_path = public_demo.ensure_visitor_db(app, visitor_id)
+        g.database_path = str(db_path)
+        g.public_visitor_id = visitor_id
 
     def load_user():
         g.user = None
         g.profile = None
         ensure_csrf_token()
+        if app.config.get("PUBLIC_DEMO") and not getattr(g, "database_path", None):
+            return
         uid = session.get("user_id")
         if not uid:
             return
         db = get_db()
         user = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
         if not user:
-            session.clear()
-            ensure_csrf_token()
+            session.pop("user_id", None)
             return
         g.user = dict(user)
         profile = db.execute(
@@ -89,14 +128,59 @@ def create_app(test_config=None):
             (uid,),
         ).fetchone()
         g.profile = row_to_profile(profile)
+        if app.config.get("PUBLIC_DEMO"):
+            g.public_personas = public_demo.persona_rows(db)
 
-    app.before_request(load_user)
+    def guard_public_demo_mutations():
+        if not app.config.get("PUBLIC_DEMO"):
+            return None
+        endpoint = request.endpoint or ""
+        # Block real-account and free-text / upload surfaces in PUBLIC DEMO.
+        blocked = {
+            "signup",
+            "login",
+            "onboarding",
+            "propose_habits",
+            "media_photo",
+        }
+        if endpoint in blocked:
+            if wants_json_request():
+                return jsonify({"error": public_demo.public_demo_blocked_message(endpoint)}), 403
+            flash(public_demo.public_demo_blocked_message("That action"), "info")
+            return redirect(url_for("public_demo_home"))
+        authed = bool(session.get("user_id"))
+        if endpoint == "profile_edit" and request.method == "POST":
+            flash(public_demo.public_demo_blocked_message("Profile editing"), "info")
+            return redirect(url_for("discover") if authed else url_for("public_demo_home"))
+        if endpoint == "report" and request.method == "POST":
+            flash(public_demo.public_demo_blocked_message("Free-text reports"), "info")
+            return redirect(url_for("discover") if authed else url_for("public_demo_home"))
+        return None
+
+    def wants_json_request():
+        return (
+            request.accept_mimetypes.best == "application/json"
+            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+            or request.is_json
+        )
+
+    @app.before_request
+    def _before():
+        prepare_public_demo_request()
+        blocked = guard_public_demo_mutations()
+        if blocked is not None:
+            return blocked
+        load_user()
+
     app.context_processor(inject_csrf)
 
     def login_required(view):
         @wraps(view)
         def wrapped(*args, **kwargs):
             if g.user is None:
+                if app.config.get("PUBLIC_DEMO"):
+                    flash("Choose a fictional persona to continue the PUBLIC DEMO.", "info")
+                    return redirect(url_for("public_demo_home"))
                 flash("Please sign in to continue.", "info")
                 return redirect(url_for("login", next=request.path))
             return view(*args, **kwargs)
@@ -107,20 +191,20 @@ def create_app(test_config=None):
         @wraps(view)
         def wrapped(*args, **kwargs):
             if g.user is None:
+                if app.config.get("PUBLIC_DEMO"):
+                    return redirect(url_for("public_demo_home"))
                 return redirect(url_for("login"))
             if not profile_ready(g.profile):
+                if app.config.get("PUBLIC_DEMO"):
+                    flash("PUBLIC DEMO personas are pre-filled. Pick another persona.", "info")
+                    return redirect(url_for("public_demo_home"))
                 flash("Finish your profile before browsing matches.", "info")
                 return redirect(url_for("onboarding"))
             return view(*args, **kwargs)
 
         return wrapped
 
-    def wants_json():
-        return (
-            request.accept_mimetypes.best == "application/json"
-            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
-            or request.is_json
-        )
+    wants_json = wants_json_request
 
     def mutual_like(db, a, b):
         return chat_allowed(db, a, b)
@@ -350,9 +434,45 @@ def create_app(test_config=None):
             return "Outside your preference filters."
         return None
 
+    # —— Health / PUBLIC DEMO entry ——
+    @app.route("/healthz")
+    def healthz():
+        return jsonify({"ok": True, "public_demo": bool(app.config.get("PUBLIC_DEMO"))}), 200
+
+    @app.route("/public-demo", methods=["GET"])
+    def public_demo_home():
+        if not app.config.get("PUBLIC_DEMO"):
+            return redirect(url_for("demo_info"))
+        db = get_db()
+        personas = public_demo.persona_rows(db)
+        return render_template(
+            "public_demo.html",
+            personas=personas,
+            active_user=g.user,
+        )
+
+    @app.route("/public-demo/persona", methods=["POST"])
+    @csrf_protect
+    def public_demo_switch_persona():
+        if not app.config.get("PUBLIC_DEMO"):
+            abort(404)
+        db = get_db()
+        key = request.form.get("persona") or (request.get_json(silent=True) or {}).get("persona")
+        uid = public_demo.resolve_persona_id(db, key)
+        if not uid:
+            flash("Pick a fictional PUBLIC DEMO persona.", "error")
+            return redirect(url_for("public_demo_home"))
+        session["user_id"] = uid
+        flash("Switched persona. Likes and chat stay in your private demo sandbox.", "success")
+        return redirect(url_for("discover"))
+
     # —— Public / auth ——
     @app.route("/")
     def index():
+        if app.config.get("PUBLIC_DEMO"):
+            if g.user and profile_ready(g.profile):
+                return redirect(url_for("discover"))
+            return redirect(url_for("public_demo_home"))
         if g.user:
             if profile_ready(g.profile):
                 return redirect(url_for("discover"))
@@ -423,6 +543,12 @@ def create_app(test_config=None):
     @login_required
     @csrf_protect
     def logout():
+        if app.config.get("PUBLIC_DEMO"):
+            # Keep visitor sandbox; only drop active persona.
+            session.pop("user_id", None)
+            ensure_csrf_token()
+            flash("Persona cleared. Your PUBLIC DEMO sandbox is still private to this browser session.", "info")
+            return redirect(url_for("public_demo_home"))
         session.clear()
         ensure_csrf_token()
         flash("Signed out.", "info")
@@ -652,9 +778,12 @@ def create_app(test_config=None):
             flash(msg, "error")
             return redirect(url_for("discover"))
 
+        note_in = payload.get("note")
+        if app.config.get("PUBLIC_DEMO"):
+            note_in = public_demo.sanitize_public_like_note(note_in)
         field, note, prompt_id, err = validate_like(
             payload.get("field"),
-            payload.get("note"),
+            note_in,
             payload.get("prompt_answer_id") or payload.get("prompt_id"),
         )
         if err:
@@ -662,6 +791,8 @@ def create_app(test_config=None):
                 return jsonify({"error": err}), 400
             flash(err, "error")
             return redirect(url_for("person", user_id=liked_id))
+        if app.config.get("PUBLIC_DEMO"):
+            note = public_demo.sanitize_public_like_note(note)
 
         db = get_db()
         guard = interaction_guard(db, liked_id)
@@ -955,18 +1086,25 @@ def create_app(test_config=None):
             return redirect(url_for("chat_list"))
 
         if request.method == "POST":
-            body, err = validate_message(request.form.get("body"))
-            if err:
-                flash(err, "error")
+            if app.config.get("PUBLIC_DEMO"):
+                choice = (request.form.get("canned_id") or "").strip()
+                body = public_demo.canned_chat_text(choice)
+                if not body:
+                    flash("PUBLIC DEMO chat only allows canned choices — no free-text messages.", "error")
+                    return redirect(url_for("chat_thread", user_id=user_id))
             else:
-                db.execute(
-                    """
-                    INSERT INTO messages (sender_id, recipient_id, body, created_at)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (g.user["id"], user_id, body, utc_now()),
-                )
-                db.commit()
+                body, err = validate_message(request.form.get("body"))
+                if err:
+                    flash(err, "error")
+                    return redirect(url_for("chat_thread", user_id=user_id))
+            db.execute(
+                """
+                INSERT INTO messages (sender_id, recipient_id, body, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (g.user["id"], user_id, body, utc_now()),
+            )
+            db.commit()
             return redirect(url_for("chat_thread", user_id=user_id))
 
         messages = db.execute(
@@ -988,6 +1126,7 @@ def create_app(test_config=None):
             messages=[dict(m) for m in messages],
             briefing={"intro": intro, "starter": starter, "source": source},
             report_reasons=REPORT_REASONS,
+            canned_chat=public_demo.CANNED_CHAT if app.config.get("PUBLIC_DEMO") else None,
         )
 
     @app.route("/demo")
@@ -1003,13 +1142,22 @@ def create_app(test_config=None):
             "current_user": g.user,
             "current_profile": g.profile,
             "prompt_catalog": PROMPT_CATALOG,
+            "public_demo": bool(app.config.get("PUBLIC_DEMO")),
+            "public_personas": getattr(g, "public_personas", []) or [],
+            "hyderabad_beta_label": "Hyderabad beta — coming soon",
         }
 
     return app
 
 
-app = create_app()
+# Eager app for `python app.py` / flask. Skip during pytest so the Mac's live DB is untouched.
+if os.environ.get("ROOMIESYNC_SKIP_EAGER_APP") == "1":
+    app = None
+else:
+    app = create_app()
 
 
 if __name__ == "__main__":
+    if app is None:
+        app = create_app()
     app.run(host=Config.HOST, port=Config.PORT, debug=False)
