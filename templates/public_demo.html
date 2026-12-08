@@ -12,8 +12,13 @@
   <p class="beta-pill">{{ hyderabad_beta_label }} — not collecting emails</p>
 
   {% if active_user %}
-  <p style="margin:1rem 0 0.5rem">Active persona: <strong>{{ active_user.email }}</strong></p>
-  <a class="btn btn-primary btn-small" href="{{ url_for('discover') }}">Continue to Discover</a>
+  <p style="margin:1rem 0 0.75rem">Active persona: <strong>{{ active_user.email }}</strong></p>
+  {% include "_mode_switch.html" %}
+  <div class="cta-row" style="margin-top:0.85rem">
+    <a class="btn btn-primary btn-small" href="{{ url_for('discover') }}">Looking for a flatmate</a>
+    <a class="btn btn-ghost btn-small" href="{{ url_for('flats_feed') }}">Looking for a flat</a>
+  </div>
+  <p class="hint">Fictional flats are browse-only here. Real “My Flat” uploads exist only in the local Mac app after sign-in.</p>
   {% endif %}
 
   <h2 style="font-family:var(--font-display);font-size:1.25rem;margin:1.5rem 0 0.75rem">Switch persona</h2>

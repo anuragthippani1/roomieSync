@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Looking for a flat{% endblock %}
+{% block main_class %}page page-wide{% endblock %}
+{% block content %}
+{% include "_mode_switch.html" %}
+<div class="section-head">
+  <div>
+    <h1>Flats in Hyderabad</h1>
+    <p>
+      {% if public_demo %}
+      Fictional browse examples only. Real listing uploads stay on the local Mac app under <strong>My Flat</strong>.
+      {% else %}
+      Area-level listings with ₹ / month rents. Precise addresses and phone numbers stay off by default.
+      {% endif %}
+    </p>
+  </div>
+  {% if current_user and not public_demo %}
+  <a class="btn btn-primary btn-small" href="{{ url_for('my_flat') }}">{% if own_flat %}Edit my flat{% else %}Add a flat{% endif %}</a>
+  {% endif %}
+</div>
+
+{% if public_demo %}
+<p class="hint panel" style="padding:0.85rem 1rem">PUBLIC DEMO tip: switch personas, browse these fictional flats, then use Looking for a flatmate for matching. Listing photo uploads are disabled here on purpose.</p>
+{% endif %}
+
+{% if flats %}
+<div class="flat-grid">
+  {% for flat in flats %}
+  <article class="flat-card">
+    <a href="{{ url_for('flat_detail', flat_id=flat.id) }}" class="flat-card-link">
+      <img class="flat-photo" src="{{ flat.photo_urls[0] }}" alt="" loading="lazy" width="960" height="640">
+      <div class="flat-body">
+        {% if flat.is_fictional %}<span class="fictional-pill">Fictional listing</span>{% endif %}
+        <h2>{{ flat.title }}</h2>
+        <p class="meta">{{ flat.city }} · {{ flat.area }}</p>
+        <p class="flat-rent">{{ flat.rent_label }}</p>
+        <p class="hint">{{ flat.rooms }} · {{ flat.furnishing }} · available {{ flat.available_label }}</p>
+      </div>
+    </a>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel empty">
+  <p>No flats to show yet.</p>
+</div>
+{% endif %}
+{% endblock %}

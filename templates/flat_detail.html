@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ flat.title }}{% endblock %}
+{% block content %}
+{% include "_mode_switch.html" %}
+<div class="section-head">
+  <div>
+    <h1>{{ flat.title }}</h1>
+    <p>{{ flat.city }} · {{ flat.area }}</p>
+  </div>
+  <a class="btn btn-ghost btn-small" href="{{ url_for('flats_feed') }}">All flats</a>
+</div>
+
+{% if flat.is_fictional %}
+<p class="fictional-pill">Fictional listing — for browse demos only</p>
+{% endif %}
+
+<div class="flat-gallery">
+  {% for url in flat.photo_urls %}
+  <img src="{{ url }}" alt="" loading="lazy" width="960" height="640">
+  {% endfor %}
+</div>
+
+<section class="panel" style="margin-top:1rem">
+  <p class="flat-rent" style="margin:0">{{ flat.rent_label }}</p>
+  <p class="meta">{{ flat.rooms }} · {{ flat.furnishing }} · available {{ flat.available_label }}</p>
+  <p>{{ flat.summary }}</p>
+  <p class="hint">Location is area-level only. Phone numbers and exact door addresses are not shown by default.</p>
+</section>
+{% endblock %}

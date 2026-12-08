@@ -11,4 +11,9 @@
     <a class="btn btn-ghost" href="{{ url_for('demo_info') }}">Demo accounts</a>
   </div>
 </section>
+<section class="panel" style="margin-top:0.5rem">
+  <p class="hint" style="margin:0 0 0.75rem">Choose how you want to browse after you sign in:</p>
+  {% include "_mode_switch.html" %}
+</section>
 {% endblock %}
+

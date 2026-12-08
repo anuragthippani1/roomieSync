@@ -4,6 +4,7 @@
   <img class="profile-photo" src="{{ card.photo_url }}" alt="Photo for {{ card.name }}" loading="lazy" width="640" height="800">
   {% endif %}
   <div class="profile-hero">
+    {% if card.fictional_persona %}<span class="fictional-pill">Fictional persona</span>{% endif %}
     <h2>{{ card.name }}</h2>
     <p class="meta">
       {{ card.city }}{% if card.area %} · {{ card.area }}{% endif %}

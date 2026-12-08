@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}My Flat{% endblock %}
+{% block content %}
+{% include "_mode_switch.html" %}
+<div class="section-head">
+  <div>
+    <h1>{% if flat.id %}Edit my flat{% else %}Add a flat{% endif %}</h1>
+    <p>Local-only listing. Use area / locality — not a precise street address or phone number.</p>
+  </div>
+  <a class="btn btn-ghost btn-small" href="{{ url_for('flats_feed') }}">Flat feed</a>
+</div>
+
+<form method="post" class="panel" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Title
+    <input type="text" name="title" maxlength="120" required value="{{ flat.title or '' }}">
+  </label>
+  <div class="grid-2">
+    <label>City
+      <input type="text" name="city" maxlength="80" value="{{ flat.city or 'Hyderabad' }}" required>
+    </label>
+    <label>Area / locality
+      <input type="text" name="area" maxlength="80" value="{{ flat.area or '' }}" required placeholder="e.g. Jubilee Hills">
+      <span class="hint">Neighbourhood only — no door or flat number.</span>
+    </label>
+    <label>Monthly rent (₹)
+      <input type="number" name="rent_inr" min="1000" max="1000000" step="1" required value="{{ flat.rent_inr or '' }}">
+    </label>
+    <label>Available from
+      <input type="date" name="available_from" required value="{{ flat.available_from or '' }}">
+    </label>
+    <label>Rooms
+      <select name="rooms" required>
+        {% for opt in rooms %}
+        <option value="{{ opt }}" {% if flat.rooms == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Furnishing
+      <select name="furnishing" required>
+        {% for opt in furnishing %}
+        <option value="{{ opt }}" {% if flat.furnishing == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </label>
+  </div>
+  <label>Summary
+    <textarea name="summary" maxlength="600" placeholder="Light, kitchen, parking notes — no phone numbers.">{{ flat.summary or '' }}</textarea>
+  </label>
+  <label>Photos (up to 4, JPEG/PNG)
+    <input type="file" name="photos" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple>
+    {% if not pillow_ok %}<span class="hint">Pillow isn’t available — photo uploads will be skipped.</span>{% endif %}
+  </label>
+  {% if photos %}
+  <p class="hint">Current attachments: {{ photos|length }} / 4</p>
+  {% endif %}
+  <button class="btn btn-primary" type="submit">Save flat</button>
+</form>
+{% endblock %}

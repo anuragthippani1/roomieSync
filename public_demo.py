@@ -284,6 +284,9 @@ def ensure_template_db(app) -> Path:
     conn.commit()
     run_migrations(conn)
     _seed_personas(conn)
+    from flats import seed_fictional_flats
+
+    seed_fictional_flats(conn)
     conn.close()
     return path
 

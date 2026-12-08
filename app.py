@@ -32,10 +32,21 @@ from formatting import (
     format_ist_datetime,
     looks_like_legacy_usd_budget,
 )
+from flats import (
+    FURNISHING,
+    MAX_FLAT_PHOTOS,
+    ROOMS,
+    flat_card_dict,
+    seed_fictional_flats,
+    validate_flat_form,
+)
 from media import (
+    delete_flat_photo_file,
     delete_photo_file,
     ensure_seed_illustrations,
+    flat_uploads_dir,
     pillow_available,
+    process_and_store_flat_photo,
     process_and_store_photo,
 )
 from prompts import PROMPT_CATALOG, parse_prompt_answers, prompt_title
@@ -112,6 +123,7 @@ def create_app(test_config=None):
             init_db(app)
             if not app.config.get("TESTING"):
                 seed_demo_users(get_db())
+            seed_fictional_flats(get_db())
 
     def prepare_public_demo_request():
         """Attach per-visitor sandbox DB; never opens project instance SQLite."""
@@ -160,6 +172,7 @@ def create_app(test_config=None):
             "onboarding",
             "propose_habits",
             "media_photo",
+            "media_flat_photo",
         }
         if endpoint in blocked:
             if wants_json_request():
@@ -173,6 +186,14 @@ def create_app(test_config=None):
         if endpoint == "report" and request.method == "POST":
             flash(public_demo.public_demo_blocked_message("Free-text reports"), "info")
             return redirect(url_for("discover") if authed else url_for("public_demo_home"))
+        if endpoint == "my_flat" and request.method == "POST":
+            flash(
+                public_demo.public_demo_blocked_message(
+                    "Real flat listings and photo uploads"
+                ),
+                "info",
+            )
+            return redirect(url_for("flats_feed"))
         return None
 
     def wants_json_request():
@@ -313,15 +334,85 @@ def create_app(test_config=None):
         ).fetchone()
         return bool(like)
 
+    def discover_mode():
+        mode = session.get("discover_mode", "flatmate")
+        return mode if mode in ("flatmate", "flat") else "flatmate"
+
     def photo_url_for(profile):
         if not profile:
             return None
-        if profile.get("photo_filename"):
+        if profile.get("photo_filename") and not app.config.get("PUBLIC_DEMO"):
             return url_for("media_photo", user_id=profile["user_id"])
+        # PUBLIC DEMO: optional fictional Arjun portrait (never a real upload).
+        if app.config.get("PUBLIC_DEMO"):
+            email = (profile.get("email") or "").lower()
+            if email == "arjun@public.demo" or profile.get("name") == "Arjun":
+                arjun = Path(app.root_path) / "static" / "illustrations" / "demo-arjun.webp"
+                if arjun.is_file():
+                    return url_for("static", filename="illustrations/demo-arjun.webp")
         seed = (profile.get("photo_seed") or "").strip()
         if seed and ".." not in seed and "/" not in seed:
-            return url_for("static", filename=f"illustrations/{seed}.png")
+            webp = Path(app.root_path) / "static" / "illustrations" / f"{seed}.webp"
+            png = Path(app.root_path) / "static" / "illustrations" / f"{seed}.png"
+            if webp.is_file():
+                return url_for("static", filename=f"illustrations/{seed}.webp")
+            if png.is_file():
+                return url_for("static", filename=f"illustrations/{seed}.png")
         return url_for("static", filename="illustrations/seed_sage.png")
+
+    def flat_photo_urls(flat_id, photos, owner_id=None):
+        urls = []
+        static_root = Path(app.root_path) / "static" / "illustrations"
+        for p in photos:
+            filename = (p.get("filename") or "").strip()
+            seed = (p.get("static_seed") or "").strip()
+            if filename and owner_id and not app.config.get("PUBLIC_DEMO"):
+                urls.append(
+                    url_for("media_flat_photo", flat_id=flat_id, filename=filename)
+                )
+            elif seed and ".." not in seed and "/" not in seed:
+                # Prefer demo-flat.webp when present; else PNG fallbacks.
+                candidate = static_root / seed
+                if candidate.is_file():
+                    urls.append(url_for("static", filename=f"illustrations/{seed}"))
+                elif seed.endswith(".webp"):
+                    png_name = seed.rsplit(".", 1)[0] + ".png"
+                    # Map demo-flat.webp → first landscape fallback if webp absent.
+                    alt = static_root / png_name
+                    if alt.is_file():
+                        urls.append(url_for("static", filename=f"illustrations/{png_name}"))
+                    elif (static_root / "seed_flat_a.png").is_file():
+                        urls.append(url_for("static", filename="illustrations/seed_flat_a.png"))
+                elif (static_root / f"{seed}.png").is_file():
+                    urls.append(url_for("static", filename=f"illustrations/{seed}.png"))
+        if not urls:
+            urls.append(url_for("static", filename="illustrations/seed_flat_a.png"))
+        return urls
+
+    def load_flat_photos(db, flat_id):
+        rows = db.execute(
+            """
+            SELECT id, filename, static_seed, sort_order
+            FROM flat_photos WHERE flat_id = ?
+            ORDER BY sort_order, id
+            """,
+            (flat_id,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def can_view_flat(db, viewer_id, flat_row):
+        if not flat_row or not flat_row["active"]:
+            return False
+        if flat_row["is_fictional"]:
+            return True
+        owner_id = flat_row["owner_id"]
+        if owner_id is None:
+            return False
+        if viewer_id and owner_id == viewer_id:
+            return True
+        if viewer_id and is_blocked(db, viewer_id, owner_id):
+            return False
+        return True
 
     def public_card(profile, report=None, liked_targets=None, prompts=None):
         liked_targets = liked_targets or set()
@@ -349,6 +440,10 @@ def create_app(test_config=None):
             "prefer": profile["prefer"],
             "budget_inr_confirmed": bool(profile.get("budget_inr_confirmed", 1)),
             "photo_url": photo_url_for(profile),
+            "fictional_persona": bool(
+                app.config.get("PUBLIC_DEMO")
+                or (profile.get("email") or "").endswith("@public.demo")
+            ),
             "answers": [],
             "prompts": prompts,
         }
@@ -717,6 +812,23 @@ def create_app(test_config=None):
         folder = Path(app.config["UPLOAD_FOLDER"])
         return send_from_directory(folder, filename)
 
+    @app.route("/discover/mode", methods=["POST"])
+    @csrf_protect
+    def set_discover_mode():
+        mode = (request.form.get("mode") or "").strip()
+        if mode not in ("flatmate", "flat"):
+            flash("Pick Looking for a flatmate or Looking for a flat.", "error")
+            return redirect(request.referrer or url_for("index"))
+        session["discover_mode"] = mode
+        if mode == "flat":
+            if g.user:
+                return redirect(url_for("flats_feed"))
+            # Landing/demo visitors can still preview the public switch target.
+            return redirect(url_for("flats_feed") if app.config.get("PUBLIC_DEMO") else url_for("login"))
+        if g.user:
+            return redirect(url_for("discover"))
+        return redirect(url_for("login") if not app.config.get("PUBLIC_DEMO") else url_for("public_demo_home"))
+
     # —— Discover ——
     @app.route("/discover")
     @login_required
@@ -727,12 +839,15 @@ def create_app(test_config=None):
         hide = blocked_ids(db, g.user["id"]) | passed_ids(db, g.user["id"])
         rows = db.execute(
             """
-            SELECT p.*, u.is_demo FROM profiles p
+            SELECT p.*, u.is_demo, u.email FROM profiles p
             JOIN users u ON u.id = p.user_id
             WHERE p.user_id != ? AND p.onboarding_complete = 1
             """,
             (g.user["id"],),
         ).fetchall()
+
+        if discover_mode() == "flat":
+            return redirect(url_for("flats_feed"))
 
         cards = []
         for row in rows:
@@ -740,6 +855,7 @@ def create_app(test_config=None):
                 continue
             other = row_to_profile(row)
             other["user_id"] = row["user_id"]
+            other["email"] = row["email"]
             # Exclude profiles that have not confirmed INR budgets (legacy safety).
             if not other.get("budget_inr_confirmed"):
                 continue
@@ -1180,6 +1296,200 @@ def create_app(test_config=None):
     def demo_info():
         return render_template("demo.html")
 
+    # —— Flats ——
+    @app.route("/flats")
+    def flats_feed():
+        session["discover_mode"] = "flat"
+        db = get_db()
+        viewer_id = g.user["id"] if g.user else None
+        if not app.config.get("PUBLIC_DEMO") and g.user is None:
+            flash("Sign in to browse flats, or use the local demo accounts.", "info")
+            return redirect(url_for("login", next="/flats"))
+        if app.config.get("PUBLIC_DEMO") and g.user is None:
+            return redirect(url_for("public_demo_home"))
+
+        rows = db.execute(
+            """
+            SELECT * FROM flats
+            WHERE active = 1
+            ORDER BY is_fictional DESC, id ASC
+            """
+        ).fetchall()
+        cards = []
+        for row in rows:
+            if not can_view_flat(db, viewer_id, row):
+                continue
+            # In public demo, only fictional browse examples.
+            if app.config.get("PUBLIC_DEMO") and not row["is_fictional"]:
+                continue
+            photos = load_flat_photos(db, row["id"])
+            card = flat_card_dict(row, photos, public_demo=bool(app.config.get("PUBLIC_DEMO")))
+            card["photo_urls"] = flat_photo_urls(row["id"], photos, owner_id=row["owner_id"])
+            cards.append(card)
+
+        own = None
+        if g.user and not app.config.get("PUBLIC_DEMO"):
+            own_row = db.execute(
+                "SELECT * FROM flats WHERE owner_id = ? AND is_fictional = 0 ORDER BY id DESC LIMIT 1",
+                (g.user["id"],),
+            ).fetchone()
+            if own_row:
+                own = dict(own_row)
+
+        return render_template(
+            "flats.html",
+            flats=cards,
+            own_flat=own,
+            public_demo=bool(app.config.get("PUBLIC_DEMO")),
+        )
+
+    @app.route("/flats/<int:flat_id>")
+    def flat_detail(flat_id):
+        db = get_db()
+        viewer_id = g.user["id"] if g.user else None
+        if not app.config.get("PUBLIC_DEMO") and g.user is None:
+            return redirect(url_for("login", next=f"/flats/{flat_id}"))
+        row = db.execute("SELECT * FROM flats WHERE id = ?", (flat_id,)).fetchone()
+        if not row or not can_view_flat(db, viewer_id, row):
+            flash("Flat not available.", "error")
+            return redirect(url_for("flats_feed"))
+        if app.config.get("PUBLIC_DEMO") and not row["is_fictional"]:
+            flash("Only fictional listings are shown in PUBLIC DEMO.", "info")
+            return redirect(url_for("flats_feed"))
+        photos = load_flat_photos(db, flat_id)
+        card = flat_card_dict(row, photos, public_demo=bool(app.config.get("PUBLIC_DEMO")))
+        card["photo_urls"] = flat_photo_urls(flat_id, photos, owner_id=row["owner_id"])
+        return render_template("flat_detail.html", flat=card)
+
+    @app.route("/my-flat", methods=["GET", "POST"])
+    @login_required
+    @csrf_protect
+    def my_flat():
+        if app.config.get("PUBLIC_DEMO"):
+            flash(
+                "PUBLIC DEMO does not accept real listings or photo uploads. "
+                "On your Mac, signed-in users add a flat at My Flat after login.",
+                "info",
+            )
+            return redirect(url_for("flats_feed"))
+
+        db = get_db()
+        existing = db.execute(
+            "SELECT * FROM flats WHERE owner_id = ? AND is_fictional = 0 ORDER BY id DESC LIMIT 1",
+            (g.user["id"],),
+        ).fetchone()
+
+        if request.method == "POST":
+            data, errors = validate_flat_form(request.form)
+            if errors:
+                for e in errors:
+                    flash(e, "error")
+                photos = load_flat_photos(db, existing["id"]) if existing else []
+                return (
+                    render_template(
+                        "my_flat.html",
+                        flat=dict(existing) if existing else {},
+                        photos=photos,
+                        rooms=ROOMS,
+                        furnishing=FURNISHING,
+                        pillow_ok=pillow_available(),
+                    ),
+                    400,
+                )
+            now = utc_now()
+            if existing:
+                flat_id = existing["id"]
+                cols = ", ".join(f"{k} = ?" for k in data)
+                db.execute(
+                    f"UPDATE flats SET {cols}, updated_at = ?, active = 1 WHERE id = ? AND owner_id = ?",
+                    (*data.values(), now, flat_id, g.user["id"]),
+                )
+            else:
+                cur = db.execute(
+                    """
+                    INSERT INTO flats (
+                        owner_id, title, city, area, rent_inr, rooms, furnishing,
+                        available_from, summary, is_fictional, active, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)
+                    """,
+                    (
+                        g.user["id"],
+                        data["title"],
+                        data["city"],
+                        data["area"],
+                        data["rent_inr"],
+                        data["rooms"],
+                        data["furnishing"],
+                        data["available_from"],
+                        data["summary"],
+                        now,
+                        now,
+                    ),
+                )
+                flat_id = cur.lastrowid
+
+            # Optional new photos (up to 4 total).
+            current_count = db.execute(
+                "SELECT COUNT(*) AS c FROM flat_photos WHERE flat_id = ?", (flat_id,)
+            ).fetchone()["c"]
+            files = request.files.getlist("photos") if request.files else []
+            for storage in files:
+                if current_count >= MAX_FLAT_PHOTOS:
+                    flash("You can attach up to 4 photos per flat.", "info")
+                    break
+                if not storage or not storage.filename:
+                    continue
+                filename, err = process_and_store_flat_photo(
+                    storage, Path(app.config["INSTANCE_PATH"]), g.user["id"], flat_id
+                )
+                if err:
+                    flash(err, "error")
+                    continue
+                if not filename:
+                    continue
+                db.execute(
+                    """
+                    INSERT INTO flat_photos (flat_id, filename, static_seed, sort_order, created_at)
+                    VALUES (?, ?, '', ?, ?)
+                    """,
+                    (flat_id, filename, current_count, now),
+                )
+                current_count += 1
+
+            db.commit()
+            flash("Flat listing saved.", "success")
+            return redirect(url_for("flat_detail", flat_id=flat_id))
+
+        photos = load_flat_photos(db, existing["id"]) if existing else []
+        return render_template(
+            "my_flat.html",
+            flat=dict(existing) if existing else {},
+            photos=photos,
+            rooms=ROOMS,
+            furnishing=FURNISHING,
+            pillow_ok=pillow_available(),
+        )
+
+    @app.route("/media/flat/<int:flat_id>/<path:filename>")
+    @login_required
+    def media_flat_photo(flat_id, filename):
+        if app.config.get("PUBLIC_DEMO"):
+            abort(403)
+        if "/" in filename or "\\" in filename or ".." in filename:
+            abort(404)
+        db = get_db()
+        row = db.execute("SELECT * FROM flats WHERE id = ?", (flat_id,)).fetchone()
+        if not row or not can_view_flat(db, g.user["id"], row):
+            abort(403)
+        photo = db.execute(
+            "SELECT filename FROM flat_photos WHERE flat_id = ? AND filename = ?",
+            (flat_id, filename),
+        ).fetchone()
+        if not photo:
+            abort(404)
+        folder = flat_uploads_dir(Path(app.config["INSTANCE_PATH"]))
+        return send_from_directory(folder, filename)
+
     @app.context_processor
     def inject_globals():
         return {
@@ -1192,6 +1502,7 @@ def create_app(test_config=None):
             "public_demo": bool(app.config.get("PUBLIC_DEMO")),
             "public_personas": getattr(g, "public_personas", []) or [],
             "hyderabad_beta_label": "Hyderabad beta — coming soon",
+            "discover_mode": discover_mode(),
             "budget_needs_inr_review": bool(
                 g.profile
                 and not g.profile.get("budget_inr_confirmed")

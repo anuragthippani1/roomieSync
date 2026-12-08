@@ -1,7 +1,7 @@
 """Non-destructive SQLite migrations. Never drops user/profile data."""
 from db import utc_now
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 MIGRATIONS = {}
 
@@ -143,6 +143,43 @@ def migrate_to_v3(db):
     # Non-demo rows keep budget_inr_confirmed=0 until the user re-enters ₹ amounts.
 
 
+def migrate_to_v4(db):
+    """Flat listings + photos (local user listings and fictional browse examples)."""
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS flats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            city TEXT NOT NULL DEFAULT 'Hyderabad',
+            area TEXT NOT NULL DEFAULT '',
+            rent_inr INTEGER NOT NULL DEFAULT 0,
+            rooms TEXT NOT NULL DEFAULT '1 BHK',
+            furnishing TEXT NOT NULL DEFAULT 'Semi-furnished',
+            available_from TEXT NOT NULL DEFAULT '',
+            summary TEXT NOT NULL DEFAULT '',
+            is_fictional INTEGER NOT NULL DEFAULT 0,
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS flat_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            flat_id INTEGER NOT NULL REFERENCES flats(id) ON DELETE CASCADE,
+            filename TEXT NOT NULL DEFAULT '',
+            static_seed TEXT NOT NULL DEFAULT '',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_flats_owner ON flats(owner_id);
+        CREATE INDEX IF NOT EXISTS idx_flats_active ON flats(active, is_fictional);
+        CREATE INDEX IF NOT EXISTS idx_flat_photos_flat ON flat_photos(flat_id);
+        """
+    )
+
+
 def run_migrations(db):
     """Apply pending migrations in order. Safe to call repeatedly."""
     # Ensure base tables exist before migrating (init_db handles CREATE IF NOT EXISTS).
@@ -167,6 +204,14 @@ def run_migrations(db):
         db.execute(
             "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
             (3, utc_now()),
+        )
+        db.commit()
+        ver = current_version(db)
+    if ver < 4:
+        migrate_to_v4(db)
+        db.execute(
+            "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
+            (4, utc_now()),
         )
         db.commit()
     return current_version(db)
