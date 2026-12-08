@@ -2,6 +2,10 @@
 
 Local roommate-matching prototype with Hinge-inspired interaction patterns (like a specific answer/prompt with a note; mutual likes unlock chat) — original branding and roommate-focused prompts. Flask + SQLite.
 
+**[Try the live RoomieSync demo on Render](https://roomiesync-public-demo.onrender.com/)**
+
+Pick **Meera** to see Arjun’s profile with rent and room photos in the Discover feed. The demo uses fictional profiles and doesn’t require an account. It may take a moment to load on the first visit.
+
 ## Product model (people Discover)
 
 - **One Discover feed of people** — no separate flats catalogue and no looking-for-flat / mode-switch UI.
@@ -47,9 +51,9 @@ Clearly labeled **PUBLIC DEMO** mode for a free Render web service. It does **no
 - Ephemeral process `SECRET_KEY` (never written to disk)
 - `GET /healthz`
 
-### Exact deploy settings (you apply after review)
+### Render deployment settings
 
-1. Create a Render **Web Service** (free plan) from this repo when ready.
+1. Create a Render **Web Service** (free plan) from this repo if you want to host your own copy.
 2. Runtime: Python. Use `render.yaml` or set manually:
 
 | Setting | Value |
