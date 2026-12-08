@@ -1,4 +1,4 @@
-# Free-tier Render Web Service blueprint for RoomieSync PUBLIC DEMO.
+# Free-tier Render Web Service blueprint for RoomieSync public preview.
 # Review before applying. Does not create accounts by itself when committed locally.
 services:
   - type: web
@@ -9,8 +9,8 @@ services:
     startCommand: gunicorn wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 60
     healthCheckPath: /healthz
     envVars:
-      - key: ROOMIESYNC_PUBLIC_DEMO
-        value: "1"
+      - key: ROOMIESYNC_ENABLE_HOSTED_SANDBOX
+        value: "0"
       - key: PYTHON_VERSION
         value: "3.12.8"
       # SECRET_KEY is generated in-process for PUBLIC DEMO and never stored.

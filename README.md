@@ -2,9 +2,9 @@
 
 Local roommate-matching prototype with Hinge-inspired interaction patterns (like a specific answer/prompt with a note; mutual likes unlock chat) — original branding and roommate-focused prompts. Flask + SQLite.
 
-**[Try the live RoomieSync demo on Render](https://roomiesync-public-demo.onrender.com/)**
+**[Open the live RoomieSync preview on Render](https://roomiesync-public-demo.onrender.com/)**
 
-Pick **Meera** to see Arjun’s profile with rent and room photos in the Discover feed. The demo uses fictional profiles and doesn’t require an account. It may take a moment to load on the first visit.
+The live site shows a Hyderabad beta coming-soon page. It has no profiles or signups. Use the local demo below to try matching and chat. The Render preview may take a moment to load on the first visit.
 
 ## Product model (people Discover)
 
@@ -35,11 +35,13 @@ Do **not** set `ROOMIESYNC_PUBLIC_DEMO` for normal local use.
 
 Password for local demos: **`demo1234`** (`alex@demo.local` / Aanya · seeker ↔ `casey@demo.local` / Kabir · host with My Flat, Hyderabad, ₹ / month).
 
-## PUBLIC DEMO (hosted / Render)
+## Public preview (hosted / Render)
 
-Clearly labeled **PUBLIC DEMO** mode for a free Render web service. It does **not** use the Mac `instance/` database or `ROOMIESYNC_DB`.
+The default Render entry serves a public preview and health check without opening a database. The fictional personas remain in the project and can be used locally.
 
-### What hosted mode does
+### What the optional fictional sandbox does
+
+This mode is off on the live site.
 
 - Temporary per-visitor SQLite sandboxes under the system temp dir (`roomiesync_public_demo/`)
 - Seeds **fictional** Hyderabad-flavored personas only — **Meera** seeker, **Arjun** host (portrait first, interior + ₹ rent nested on his card); no unowned free-floating listings
@@ -61,17 +63,17 @@ Clearly labeled **PUBLIC DEMO** mode for a free Render web service. It does **no
 | Build command | `pip install -r requirements.txt` |
 | Start command | `gunicorn wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 60` |
 | Health check path | `/healthz` |
-| Env `ROOMIESYNC_PUBLIC_DEMO` | `1` |
+| Env `ROOMIESYNC_ENABLE_HOSTED_SANDBOX` | `0` (preview; use `1` only to opt into a fictional sandbox) |
 | Env `PYTHON_VERSION` | `3.12.8` (or Render’s current 3.12.x) |
 | **Do not set** | `ROOMIESYNC_DB`, `ROOMIESYNC_SECRET` |
 
 3. WSGI entry: `wsgi.py` → `application`
 4. Single worker recommended so the in-memory secret stays consistent for that dyno.
 
-Local smoke of hosted entry (optional, uses temp sandboxes only):
+Try the isolated sandbox on your own machine (optional):
 
 ```bash
-ROOMIESYNC_PUBLIC_DEMO=1 ROOMIESYNC_SKIP_EAGER_APP=1 \
+ROOMIESYNC_ENABLE_HOSTED_SANDBOX=1 \
   .venv/bin/gunicorn wsgi:application --bind 127.0.0.1:10000 --workers 1
 ```
 
