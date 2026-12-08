@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Chat with {{ other.name }}{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div style="display:flex;gap:0.75rem;align-items:center">
+    {% if other.photo_url %}<img class="avatar" src="{{ other.photo_url }}" alt="">{% endif %}
+    <div>
+      <h1 style="margin:0">{{ other.name }}</h1>
+      <p style="margin:0"><a href="{{ url_for('person', user_id=other.user_id) }}">View profile</a></p>
+    </div>
+  </div>
+  <a class="btn btn-ghost btn-small" href="{{ url_for('chat_list') }}">All chats</a>
+</div>
+
+<div class="panel" style="margin-bottom:1rem">
+  <p style="margin:0">{{ briefing.intro }}</p>
+  <p class="starter"><strong>Starter</strong> ({{ briefing.source }}): {{ briefing.starter }}</p>
+</div>
+
+<div class="chat-thread">
+  {% for m in messages %}
+  <div class="bubble {% if m.sender_id == current_user.id %}mine{% endif %}">
+    {{ m.body }}
+    <time>{{ m.created_at }}</time>
+  </div>
+  {% else %}
+  <p class="hint">No messages yet. Keep it about logistics and shared expectations.</p>
+  {% endfor %}
+</div>
+
+<form method="post" class="panel">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label>Message
+    <textarea name="body" required maxlength="1000" placeholder="Ask about quiet hours, chores, or move-in timing…"></textarea>
+  </label>
+  <button class="btn btn-primary" type="submit">Send</button>
+</form>
+
+<div class="safety-box">
+  <form method="post" action="{{ url_for('unmatch') }}" style="display:inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="user_id" value="{{ other.user_id }}">
+    <button class="btn btn-danger btn-small" type="submit">Unmatch</button>
+  </form>
+  <form method="post" action="{{ url_for('block') }}" style="display:inline;margin-left:0.4rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="user_id" value="{{ other.user_id }}">
+    <button class="btn btn-danger btn-small" type="submit">Block</button>
+  </form>
+</div>
+{% endblock %}

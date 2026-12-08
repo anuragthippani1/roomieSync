@@ -1,0 +1,149 @@
+{# Shared editable profile fields. Expects: profile, choices, prompt_catalog, prompts, pillow_ok #}
+<div class="agent-box" id="onboarding-agent">
+  <h3 style="margin:0 0 0.35rem;font-family:var(--font-display)">Onboarding helper</h3>
+  <p class="hint" style="margin:0 0 0.75rem">Describe how you like to live. We’ll propose habit choices for you to review — nothing saves until you apply and submit the form.</p>
+  <label>Conversational note
+    <textarea id="agent-note" maxlength="2000" placeholder="e.g. I’m a night owl, hybrid at a nonprofit, fine with weekend guests, shared cleaning rota, pet-friendly…"></textarea>
+  </label>
+  <button type="button" class="btn btn-ghost btn-small" id="propose-habits">Propose habits</button>
+  <p class="hint" id="agent-status" style="margin-top:0.5rem"></p>
+  <div id="agent-proposals"></div>
+</div>
+
+<div class="grid-2">
+  <label>Display name
+    <input type="text" name="name" value="{{ profile.name or '' }}" required maxlength="60">
+  </label>
+  <label>Gender (optional self-description)
+    <select name="gender">
+      {% for opt in choices.gender %}
+      <option value="{{ opt }}" {% if profile.gender == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+    <span class="hint">Never inferred. Used only for two-way roommate preferences.</span>
+  </label>
+  <label>Roommate gender preference
+    <select name="prefer">
+      {% for opt in choices.prefer %}
+      <option value="{{ opt }}" {% if profile.prefer == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>City
+    <input type="text" name="city" value="{{ profile.city or '' }}" required maxlength="80">
+  </label>
+  <label>Area / neighborhood
+    <input type="text" name="area" value="{{ profile.area or '' }}" maxlength="80">
+  </label>
+  <label>Move-in date
+    <input type="date" name="move_date" value="{{ profile.move_date or '' }}" required>
+  </label>
+  <label>Min rent (monthly)
+    <input type="number" name="min_rent" value="{{ profile.min_rent or 0 }}" min="0" max="100000" required>
+  </label>
+  <label>Max rent (monthly)
+    <input type="number" name="max_rent" value="{{ profile.max_rent or 0 }}" min="0" max="100000" required>
+  </label>
+</div>
+
+<h3 style="font-family:var(--font-display);margin:1.5rem 0 0.5rem">Photo</h3>
+<p class="hint">Optional. JPEG/PNG only, under 1.5MB. Metadata is stripped. Seeded illustrations are local placeholders.</p>
+{% if photo_url %}
+<img class="photo-preview" src="{{ photo_url }}" alt="Current photo">
+{% endif %}
+<div class="grid-2">
+  <label>Upload photo
+    <input type="file" name="photo" accept="image/jpeg,image/png,.jpg,.jpeg,.png">
+    {% if not pillow_ok %}<span class="hint">Pillow isn’t available — uploads will be skipped safely.</span>{% endif %}
+  </label>
+  <label>Or keep a local illustration
+    <select name="photo_seed">
+      {% for seed in ['seed_sage','seed_clay','seed_mist','seed_pine','seed_sand'] %}
+      <option value="{{ seed }}" {% if profile.photo_seed == seed %}selected{% endif %}>{{ seed.replace('_',' ') }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</div>
+
+<h3 style="font-family:var(--font-display);margin:1.5rem 0 0.5rem">Custom prompts</h3>
+<p class="hint">Up to three self-authored answers people can like — like a dating-app prompt, for roommate logistics.</p>
+{% for i in range(1, 4) %}
+{% set existing = prompts[i-1] if prompts and prompts|length >= i else None %}
+<div class="grid-2">
+  <label>Prompt {{ i }}
+    <select name="prompt_key_{{ i }}">
+      <option value="">— optional —</option>
+      {% for key, title in prompt_catalog.items() %}
+      <option value="{{ key }}" {% if existing and existing.prompt_key == key %}selected{% endif %}>{{ title }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Your answer
+    <input type="text" name="prompt_answer_{{ i }}" maxlength="280" value="{{ existing.answer if existing else '' }}" placeholder="Write in your own words">
+  </label>
+</div>
+{% endfor %}
+
+<h3 style="font-family:var(--font-display);margin:1.5rem 0 0.5rem">Habits &amp; logistics</h3>
+<div class="grid-2">
+  <label>Sleep rhythm
+    <select name="sleep" data-habit-field="sleep">
+      {% for opt in choices.sleep %}
+      <option value="{{ opt }}" {% if profile.sleep == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="checkbox" style="align-self:end;margin-bottom:1.1rem">
+    <input type="checkbox" name="sleep_strict" value="1" {% if profile.sleep_strict %}checked{% endif %}>
+    Sleep is a dealbreaker (exact match only)
+  </label>
+  <label>Friends &amp; house parties
+    <select name="guests" data-habit-field="guests">
+      {% for opt in choices.guests %}
+      <option value="{{ opt }}" {% if profile.guests == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label class="checkbox" style="align-self:end;margin-bottom:1.1rem">
+    <input type="checkbox" name="guests_strict" value="1" {% if profile.guests_strict %}checked{% endif %}>
+    Guests are a dealbreaker (exact match only)
+  </label>
+  <label>Cleanliness
+    <select name="clean" data-habit-field="clean">
+      {% for opt in choices.clean %}
+      <option value="{{ opt }}" {% if profile.clean == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Pets
+    <select name="pets" data-habit-field="pets">
+      {% for opt in choices.pets %}
+      <option value="{{ opt }}" {% if profile.pets == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Cooking
+    <select name="cooking" data-habit-field="cooking">
+      {% for opt in choices.cooking %}
+      <option value="{{ opt }}" {% if profile.cooking == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Work setup (WFH / on-site)
+    <select name="work" data-habit-field="work">
+      {% for opt in choices.work %}
+      <option value="{{ opt }}" {% if profile.work == opt %}selected{% endif %}>{{ opt }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Work schedule / hours
+    <input type="text" name="hours" value="{{ profile.hours or '' }}" maxlength="120" placeholder="e.g. 9–5 hybrid Tue/Thu">
+  </label>
+  <label>Workplace or industry (optional)
+    <input type="text" name="company" value="{{ profile.company or '' }}" maxlength="100" placeholder="e.g. healthcare, design studio">
+  </label>
+</div>
+
+<label>A little about me
+  <textarea name="bio" maxlength="500" placeholder="Optional. Keep it about logistics and vibe — we don’t score character.">{{ profile.bio or '' }}</textarea>
+</label>

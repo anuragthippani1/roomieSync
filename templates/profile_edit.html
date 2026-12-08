@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Your profile{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>Edit profile</h1>
+    <p>Changes apply to matching immediately after save.</p>
+  </div>
+</div>
+<form method="post" class="panel" enctype="multipart/form-data">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% include "_profile_form.html" %}
+  <button class="btn btn-primary" type="submit">Save profile</button>
+</form>
+{% endblock %}

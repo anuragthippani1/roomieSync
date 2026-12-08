@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Chat{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>Private chat</h1>
+    <p>Only mutual likes appear here. Unmatch or block revokes access.</p>
+  </div>
+</div>
+{% if threads %}
+<ul class="list-plain">
+  {% for t in threads %}
+  <li class="list-item">
+    <a href="{{ url_for('chat_thread', user_id=t.user_id) }}" style="display:flex;gap:0.75rem;align-items:center;min-width:0;flex:1">
+      {% if t.photo_url %}<img class="avatar" src="{{ t.photo_url }}" alt="">{% endif %}
+      <span style="min-width:0">
+        <strong>{{ t.name }}</strong>
+        <span class="hint" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+          {% if t.last %}{{ t.last.body[:80] }}{% else %}Say hello{% endif %}
+        </span>
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="panel empty">
+  <p>No unlocked chats yet. Like someone’s answer and wait for a reciprocal like.</p>
+</div>
+{% endif %}
+{% endblock %}

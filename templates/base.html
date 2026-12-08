@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% block title %}{{ app_name }}{% endblock %} · Flatmate</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+  <div class="grain" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-text">
+        <strong>{{ app_name }}</strong>
+        <small>{{ brand_tag }}</small>
+      </span>
+    </a>
+    {% if current_user %}
+    <nav class="nav nav-desktop" aria-label="Primary">
+      <a href="{{ url_for('discover') }}" class="{% if request.endpoint == 'discover' %}is-active{% endif %}">Discover</a>
+      <a href="{{ url_for('likes_inbox') }}" class="{% if request.endpoint == 'likes_inbox' %}is-active{% endif %}">Likes You</a>
+      <a href="{{ url_for('chat_list') }}" class="{% if request.endpoint in ('chat_list','chat_thread') %}is-active{% endif %}">Chat</a>
+      <a href="{{ url_for('profile_edit') }}" class="{% if request.endpoint == 'profile_edit' %}is-active{% endif %}">Profile</a>
+      <form class="inline" method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="linkish">Sign out</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flash-stack" role="status">
+    {% for category, message in messages %}
+    <p class="flash flash-{{ category }}">{{ message }}</p>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
+
+  <main class="{% block main_class %}page{% endblock %}" id="main">
+    {% block content %}{% endblock %}
+  </main>
+
+  {% if current_user %}
+  <nav class="nav-mobile" aria-label="Mobile">
+    <a href="{{ url_for('discover') }}" class="{% if request.endpoint == 'discover' %}is-active{% endif %}"><span>Discover</span></a>
+    <a href="{{ url_for('likes_inbox') }}" class="{% if request.endpoint == 'likes_inbox' %}is-active{% endif %}"><span>Likes</span></a>
+    <a href="{{ url_for('chat_list') }}" class="{% if request.endpoint in ('chat_list','chat_thread') %}is-active{% endif %}"><span>Chat</span></a>
+    <a href="{{ url_for('profile_edit') }}" class="{% if request.endpoint == 'profile_edit' %}is-active{% endif %}"><span>Profile</span></a>
+  </nav>
+  {% endif %}
+
+  <footer class="site-foot">
+    <p>Local-only prototype. Preferences are stated, never inferred. Reports stay on this Mac.</p>
+  </footer>
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

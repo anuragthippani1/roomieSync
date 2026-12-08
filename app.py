@@ -1,0 +1,1015 @@
+"""RoomieSync V2 — local roommate matching with Hinge-inspired interaction patterns."""
+from functools import wraps
+from pathlib import Path
+
+from flask import (
+    Flask,
+    abort,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
+
+import agents
+import matching
+from config import BASE_DIR, Config
+from db import close_db, get_db, init_db, row_to_profile, utc_now
+from media import (
+    delete_photo_file,
+    ensure_seed_illustrations,
+    pillow_available,
+    process_and_store_photo,
+)
+from prompts import PROMPT_CATALOG, parse_prompt_answers, prompt_title
+from safety import (
+    REPORT_REASONS,
+    block_user,
+    blocked_ids,
+    chat_allowed,
+    create_report,
+    is_blocked,
+    passed_ids,
+    unmatch_users,
+)
+from security import csrf_protect, ensure_csrf_token, inject_csrf
+from seed import seed_demo_users
+from validators import (
+    LIKEABLE_FIELDS,
+    matching_dict,
+    normalize_email,
+    profile_ready,
+    validate_email,
+    validate_like,
+    validate_message,
+    validate_password,
+    validate_profile,
+)
+
+
+def create_app(test_config=None):
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.from_object(Config)
+    if test_config:
+        app.config.update(test_config)
+        # Tests may inject SECRET_KEY; avoid rewriting the shared secret file.
+
+    app.teardown_appcontext(close_db)
+
+    static_dir = Path(app.root_path) / "static"
+    ensure_seed_illustrations(static_dir)
+
+    with app.app_context():
+        init_db(app)
+        if not app.config.get("TESTING"):
+            seed_demo_users(get_db())
+
+    def load_user():
+        g.user = None
+        g.profile = None
+        ensure_csrf_token()
+        uid = session.get("user_id")
+        if not uid:
+            return
+        db = get_db()
+        user = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+        if not user:
+            session.clear()
+            ensure_csrf_token()
+            return
+        g.user = dict(user)
+        profile = db.execute(
+            "SELECT p.*, u.is_demo FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?",
+            (uid,),
+        ).fetchone()
+        g.profile = row_to_profile(profile)
+
+    app.before_request(load_user)
+    app.context_processor(inject_csrf)
+
+    def login_required(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if g.user is None:
+                flash("Please sign in to continue.", "info")
+                return redirect(url_for("login", next=request.path))
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    def onboarding_required(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if g.user is None:
+                return redirect(url_for("login"))
+            if not profile_ready(g.profile):
+                flash("Finish your profile before browsing matches.", "info")
+                return redirect(url_for("onboarding"))
+            return view(*args, **kwargs)
+
+        return wrapped
+
+    def wants_json():
+        return (
+            request.accept_mimetypes.best == "application/json"
+            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+            or request.is_json
+        )
+
+    def mutual_like(db, a, b):
+        return chat_allowed(db, a, b)
+
+    def fetch_prompts(db, user_id):
+        rows = db.execute(
+            """
+            SELECT id, prompt_key, answer, sort_order
+            FROM prompt_answers WHERE user_id = ?
+            ORDER BY sort_order, id
+            """,
+            (user_id,),
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "prompt_key": r["prompt_key"],
+                "title": prompt_title(r["prompt_key"]),
+                "answer": r["answer"],
+            }
+            for r in rows
+        ]
+
+    def save_prompts(db, user_id, answers):
+        db.execute("DELETE FROM prompt_answers WHERE user_id = ?", (user_id,))
+        now = utc_now()
+        for item in answers:
+            db.execute(
+                """
+                INSERT INTO prompt_answers
+                    (user_id, prompt_key, answer, sort_order, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    item["prompt_key"],
+                    item["answer"],
+                    item["sort_order"],
+                    now,
+                    now,
+                ),
+            )
+
+    def fetch_profile(db, user_id, viewer_id=None):
+        if viewer_id is not None and is_blocked(db, viewer_id, user_id):
+            return None
+        row = db.execute(
+            """
+            SELECT p.*, u.email, u.is_demo
+            FROM profiles p JOIN users u ON u.id = p.user_id
+            WHERE p.user_id = ? AND p.onboarding_complete = 1
+            """,
+            (user_id,),
+        ).fetchone()
+        return row_to_profile(row)
+
+    def can_view_media(db, viewer_id, owner_id):
+        if viewer_id == owner_id:
+            return True
+        if is_blocked(db, viewer_id, owner_id):
+            return False
+        other = fetch_profile(db, owner_id, viewer_id)
+        if not other:
+            return False
+        # Visible if compatible for discover, or any like either way, or chat-allowed.
+        me = matching_dict(g.profile) if g.profile and g.user and g.user["id"] == viewer_id else None
+        if me and matching.compatible(me, matching_dict(other)):
+            return True
+        like = db.execute(
+            """
+            SELECT 1 FROM likes
+            WHERE (liker_id = ? AND liked_id = ?) OR (liker_id = ? AND liked_id = ?)
+            LIMIT 1
+            """,
+            (viewer_id, owner_id, owner_id, viewer_id),
+        ).fetchone()
+        return bool(like)
+
+    def photo_url_for(profile):
+        if not profile:
+            return None
+        if profile.get("photo_filename"):
+            return url_for("media_photo", user_id=profile["user_id"])
+        seed = (profile.get("photo_seed") or "").strip()
+        if seed and ".." not in seed and "/" not in seed:
+            return url_for("static", filename=f"illustrations/{seed}.png")
+        return url_for("static", filename="illustrations/seed_sage.png")
+
+    def public_card(profile, report=None, liked_targets=None, prompts=None):
+        liked_targets = liked_targets or set()
+        prompts = prompts or []
+        card = {
+            "user_id": profile["user_id"],
+            "name": profile["name"],
+            "city": profile["city"],
+            "area": profile["area"],
+            "work": profile["work"],
+            "hours": profile["hours"],
+            "company": profile["company"],
+            "sleep": profile["sleep"],
+            "guests": profile["guests"],
+            "clean": profile["clean"],
+            "pets": profile["pets"],
+            "cooking": profile["cooking"],
+            "bio": profile["bio"],
+            "min_rent": profile["min_rent"],
+            "max_rent": profile["max_rent"],
+            "move_date": profile["move_date"],
+            "gender": profile["gender"],
+            "prefer": profile["prefer"],
+            "photo_url": photo_url_for(profile),
+            "answers": [],
+            "prompts": prompts,
+        }
+        for key in ("sleep", "guests", "clean", "work", "pets", "cooking", "bio"):
+            if profile.get(key):
+                card["answers"].append(
+                    {
+                        "field": key,
+                        "title": matching.TITLES.get(key, key.title()),
+                        "value": profile[key],
+                        "liked": f"field:{key}" in liked_targets,
+                    }
+                )
+        if profile.get("hours"):
+            card["answers"].insert(
+                3,
+                {
+                    "field": "hours",
+                    "title": "Work schedule / hours",
+                    "value": profile["hours"],
+                    "liked": "field:hours" in liked_targets,
+                },
+            )
+        if profile.get("company"):
+            card["answers"].insert(
+                4 if profile.get("hours") else 3,
+                {
+                    "field": "company",
+                    "title": "Workplace or industry",
+                    "value": profile["company"],
+                    "liked": "field:company" in liked_targets,
+                },
+            )
+        for p in prompts:
+            p["liked"] = f"prompt:{p['id']}" in liked_targets
+        if report:
+            card["score"] = report["score"]
+            card["matches"] = report["matches"]
+            card["tension"] = report["tension"]
+            card["budget"] = report["budget"]
+            intro, starter, source = agents.briefing(report)
+            card["briefing"] = {"intro": intro, "starter": starter, "source": source}
+        return card
+
+    def liked_target_set(db, liker_id, liked_id):
+        rows = db.execute(
+            "SELECT field, prompt_answer_id FROM likes WHERE liker_id = ? AND liked_id = ?",
+            (liker_id, liked_id),
+        ).fetchall()
+        out = set()
+        for r in rows:
+            if str(r["field"]).startswith("prompt:") or r["prompt_answer_id"]:
+                pid = r["prompt_answer_id"] or str(r["field"]).split(":")[-1]
+                out.add(f"prompt:{pid}")
+            else:
+                out.add(f"field:{r['field']}")
+        return out
+
+    def save_profile_from_form(user_id, form, files):
+        data, errors = validate_profile(form, partial=False)
+        prompt_answers, prompt_errors = parse_prompt_answers(form)
+        errors.extend(prompt_errors)
+        if errors:
+            return None, errors
+
+        data["onboarding_complete"] = 1
+        data["updated_at"] = utc_now()
+        db = get_db()
+        existing = db.execute(
+            "SELECT photo_filename, photo_seed FROM profiles WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+        photo_file = files.get("photo") if files else None
+        filename, photo_err = process_and_store_photo(
+            photo_file, Path(app.config["INSTANCE_PATH"]), user_id
+        )
+        if photo_err and filename is None and photo_file and getattr(photo_file, "filename", None):
+            # Soft-fail upload when Pillow missing; hard-fail invalid images.
+            if "Pillow" in photo_err:
+                flash(photo_err, "info")
+            else:
+                errors.append(photo_err)
+                return None, errors
+        if filename:
+            if existing and existing["photo_filename"]:
+                delete_photo_file(Path(app.config["INSTANCE_PATH"]), existing["photo_filename"])
+            data["photo_filename"] = filename
+            data["photo_seed"] = ""
+
+        seed_choice = (form.get("photo_seed") or "").strip()
+        if seed_choice and not filename:
+            allowed = {p.stem for p in (Path(app.root_path) / "static" / "illustrations").glob("*.png")}
+            if seed_choice in allowed:
+                data["photo_seed"] = seed_choice
+
+        cols = ", ".join(f"{k} = ?" for k in data)
+        db.execute(
+            f"UPDATE profiles SET {cols} WHERE user_id = ?",
+            (*data.values(), user_id),
+        )
+        save_prompts(db, user_id, prompt_answers)
+        db.commit()
+        return data, []
+
+    def interaction_guard(db, other_id):
+        if other_id == g.user["id"]:
+            return "You can’t do that on your own profile."
+        if is_blocked(db, g.user["id"], other_id):
+            return "That profile isn’t available."
+        other = fetch_profile(db, other_id, g.user["id"])
+        if not other:
+            return "Profile not found."
+        me = matching_dict(g.profile)
+        if not matching.compatible(me, matching_dict(other)):
+            return "Outside your preference filters."
+        return None
+
+    # —— Public / auth ——
+    @app.route("/")
+    def index():
+        if g.user:
+            if profile_ready(g.profile):
+                return redirect(url_for("discover"))
+            return redirect(url_for("onboarding"))
+        return render_template("index.html", choices=matching.CHOICES)
+
+    @app.route("/signup", methods=["GET", "POST"])
+    @csrf_protect
+    def signup():
+        if g.user and request.method == "GET":
+            return redirect(url_for("index"))
+        if request.method == "GET":
+            return render_template("auth.html", mode="signup")
+
+        email, email_err = validate_email(request.form.get("email"))
+        pw_err = validate_password(request.form.get("password"))
+        if email_err or pw_err:
+            flash(email_err or pw_err, "error")
+            return render_template("auth.html", mode="signup"), 400
+
+        db = get_db()
+        if db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
+            flash("An account with that email already exists.", "error")
+            return render_template("auth.html", mode="signup"), 400
+
+        now = utc_now()
+        cur = db.execute(
+            "INSERT INTO users (email, password_hash, is_demo, created_at) VALUES (?, ?, 0, ?)",
+            (email, generate_password_hash(request.form["password"]), now),
+        )
+        uid = cur.lastrowid
+        db.execute(
+            "INSERT INTO profiles (user_id, updated_at, photo_seed) VALUES (?, ?, ?)",
+            (uid, now, "seed_sage"),
+        )
+        db.commit()
+        session.clear()
+        ensure_csrf_token()
+        session["user_id"] = uid
+        flash("Welcome. Tell us how you like to live — nothing is inferred.", "success")
+        return redirect(url_for("onboarding"))
+
+    @app.route("/login", methods=["GET", "POST"])
+    @csrf_protect
+    def login():
+        if request.method == "GET":
+            if g.user:
+                return redirect(url_for("index"))
+            return render_template("auth.html", mode="login")
+
+        email = normalize_email(request.form.get("email"))
+        password = request.form.get("password") or ""
+        db = get_db()
+        user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if not user or not check_password_hash(user["password_hash"], password):
+            flash("Email or password is incorrect.", "error")
+            return render_template("auth.html", mode="login"), 401
+
+        session.clear()
+        ensure_csrf_token()
+        session["user_id"] = user["id"]
+        next_url = request.args.get("next") or url_for("index")
+        if not str(next_url).startswith("/"):
+            next_url = url_for("index")
+        return redirect(next_url)
+
+    @app.route("/logout", methods=["POST"])
+    @login_required
+    @csrf_protect
+    def logout():
+        session.clear()
+        ensure_csrf_token()
+        flash("Signed out.", "info")
+        return redirect(url_for("index"))
+
+    # —— Onboarding / profile ——
+    @app.route("/onboarding", methods=["GET", "POST"])
+    @login_required
+    @csrf_protect
+    def onboarding():
+        db = get_db()
+        prompts = fetch_prompts(db, g.user["id"])
+        if request.method == "POST":
+            _, errors = save_profile_from_form(g.user["id"], request.form, request.files)
+            if errors:
+                for e in errors:
+                    flash(e, "error")
+                return (
+                    render_template(
+                        "onboarding.html",
+                        profile=g.profile or {},
+                        choices=matching.CHOICES,
+                        titles=matching.TITLES,
+                        prompt_catalog=PROMPT_CATALOG,
+                        prompts=prompts,
+                        pillow_ok=pillow_available(),
+                    ),
+                    400,
+                )
+            flash("Profile saved. Browse people who match your stated preferences.", "success")
+            return redirect(url_for("discover"))
+
+        return render_template(
+            "onboarding.html",
+            profile=g.profile or {},
+            choices=matching.CHOICES,
+            titles=matching.TITLES,
+            prompt_catalog=PROMPT_CATALOG,
+            prompts=prompts,
+            pillow_ok=pillow_available(),
+        )
+
+    @app.route("/profile", methods=["GET", "POST"])
+    @login_required
+    @csrf_protect
+    def profile_edit():
+        db = get_db()
+        prompts = fetch_prompts(db, g.user["id"])
+        if request.method == "POST":
+            _, errors = save_profile_from_form(g.user["id"], request.form, request.files)
+            if errors:
+                for e in errors:
+                    flash(e, "error")
+                return (
+                    render_template(
+                        "profile_edit.html",
+                        profile=g.profile or {},
+                        choices=matching.CHOICES,
+                        titles=matching.TITLES,
+                        prompt_catalog=PROMPT_CATALOG,
+                        prompts=prompts,
+                        pillow_ok=pillow_available(),
+                    ),
+                    400,
+                )
+            flash("Profile updated.", "success")
+            return redirect(url_for("profile_edit"))
+
+        return render_template(
+            "profile_edit.html",
+            profile=g.profile or {},
+            choices=matching.CHOICES,
+            titles=matching.TITLES,
+            prompt_catalog=PROMPT_CATALOG,
+            prompts=prompts,
+            pillow_ok=pillow_available(),
+            photo_url=photo_url_for({**(g.profile or {}), "user_id": g.user["id"]}),
+        )
+
+    @app.route("/api/onboarding/propose", methods=["POST"])
+    @login_required
+    @csrf_protect
+    def propose_habits():
+        payload = request.get_json(silent=True) or {}
+        note = (payload.get("note") or "").strip()
+        if len(note) < 8:
+            return jsonify({"error": "Share a bit more about how you like to live."}), 400
+        if len(note) > 2000:
+            return jsonify({"error": "Keep the note under 2000 characters."}), 400
+        picks, used_llm = agents.intake(note)
+        proposals = [
+            {
+                "field": field,
+                "value": value,
+                "title": matching.TITLES.get(field, field.title()),
+                "choices": matching.CHOICES[field],
+            }
+            for field, value in picks.items()
+        ]
+        return jsonify(
+            {
+                "proposals": proposals,
+                "source": "Local model" if used_llm else "Built-in rules",
+                "message": "Review each suggestion before saving. Nothing is stored until you confirm.",
+            }
+        )
+
+    @app.route("/media/profile/<int:user_id>")
+    @login_required
+    def media_photo(user_id):
+        db = get_db()
+        if not can_view_media(db, g.user["id"], user_id):
+            abort(403)
+        row = db.execute(
+            "SELECT photo_filename FROM profiles WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        if not row or not row["photo_filename"]:
+            abort(404)
+        filename = row["photo_filename"]
+        if "/" in filename or "\\" in filename or ".." in filename:
+            abort(404)
+        folder = Path(app.config["UPLOAD_FOLDER"])
+        return send_from_directory(folder, filename)
+
+    # —— Discover ——
+    @app.route("/discover")
+    @login_required
+    @onboarding_required
+    def discover():
+        db = get_db()
+        me = matching_dict(g.profile)
+        hide = blocked_ids(db, g.user["id"]) | passed_ids(db, g.user["id"])
+        rows = db.execute(
+            """
+            SELECT p.*, u.is_demo FROM profiles p
+            JOIN users u ON u.id = p.user_id
+            WHERE p.user_id != ? AND p.onboarding_complete = 1
+            """,
+            (g.user["id"],),
+        ).fetchall()
+
+        cards = []
+        for row in rows:
+            if row["user_id"] in hide:
+                continue
+            other = row_to_profile(row)
+            other["user_id"] = row["user_id"]
+            if not matching.compatible(me, matching_dict(other)):
+                continue
+            # Hide people you've already liked (they move to Likes / Matches)
+            already = db.execute(
+                "SELECT 1 FROM likes WHERE liker_id = ? AND liked_id = ? LIMIT 1",
+                (g.user["id"], other["user_id"]),
+            ).fetchone()
+            if already and mutual_like(db, g.user["id"], other["user_id"]):
+                continue
+            report = matching.compare(me, matching_dict(other))
+            prompts = fetch_prompts(db, other["user_id"])
+            liked = liked_target_set(db, g.user["id"], other["user_id"])
+            card = public_card(other, report=report, liked_targets=liked, prompts=prompts)
+            card["is_mutual"] = mutual_like(db, g.user["id"], other["user_id"])
+            card["already_liked"] = bool(already)
+            cards.append(card)
+
+        cards.sort(key=lambda c: (-c["score"], c["name"]))
+        return render_template("discover.html", cards=cards, titles=matching.TITLES)
+
+    @app.route("/people/<int:user_id>")
+    @login_required
+    @onboarding_required
+    def person(user_id):
+        if user_id == g.user["id"]:
+            return redirect(url_for("profile_edit"))
+        db = get_db()
+        if is_blocked(db, g.user["id"], user_id):
+            flash("That profile isn’t available.", "info")
+            return redirect(url_for("discover"))
+        other = fetch_profile(db, user_id, g.user["id"])
+        if not other:
+            flash("Profile not found.", "error")
+            return redirect(url_for("discover"))
+        me = matching_dict(g.profile)
+        them = matching_dict(other)
+        if not matching.compatible(me, them):
+            # Allow viewing if they liked you (Likes You deep link)
+            incoming_any = db.execute(
+                "SELECT 1 FROM likes WHERE liker_id = ? AND liked_id = ? LIMIT 1",
+                (user_id, g.user["id"]),
+            ).fetchone()
+            if not incoming_any:
+                flash("This profile is outside your stated preference filters.", "info")
+                return redirect(url_for("discover"))
+        report = matching.compare(me, them) if matching.compatible(me, them) else None
+        prompts = fetch_prompts(db, user_id)
+        liked = liked_target_set(db, g.user["id"], user_id)
+        card = public_card(other, report=report, liked_targets=liked, prompts=prompts)
+        card["is_mutual"] = mutual_like(db, g.user["id"], user_id)
+        incoming = db.execute(
+            """
+            SELECT field, note, prompt_answer_id, created_at FROM likes
+            WHERE liker_id = ? AND liked_id = ?
+            ORDER BY created_at
+            """,
+            (user_id, g.user["id"]),
+        ).fetchall()
+        return render_template(
+            "person.html",
+            card=card,
+            incoming=[dict(r) for r in incoming],
+            titles=matching.TITLES,
+            report_reasons=REPORT_REASONS,
+        )
+
+    # —— Likes / pass ——
+    @app.route("/like", methods=["POST"])
+    @login_required
+    @onboarding_required
+    @csrf_protect
+    def like():
+        payload = request.get_json(silent=True) if request.is_json else request.form
+        try:
+            liked_id = int(payload.get("liked_id"))
+        except (TypeError, ValueError, AttributeError):
+            msg = "Invalid profile."
+            if wants_json():
+                return jsonify({"error": msg}), 400
+            flash(msg, "error")
+            return redirect(url_for("discover"))
+
+        field, note, prompt_id, err = validate_like(
+            payload.get("field"),
+            payload.get("note"),
+            payload.get("prompt_answer_id") or payload.get("prompt_id"),
+        )
+        if err:
+            if wants_json():
+                return jsonify({"error": err}), 400
+            flash(err, "error")
+            return redirect(url_for("person", user_id=liked_id))
+
+        db = get_db()
+        guard = interaction_guard(db, liked_id)
+        if guard:
+            if wants_json():
+                return jsonify({"error": guard}), 403
+            flash(guard, "error")
+            return redirect(url_for("discover"))
+
+        other = fetch_profile(db, liked_id, g.user["id"])
+        if field.startswith("prompt:"):
+            prow = db.execute(
+                "SELECT id FROM prompt_answers WHERE id = ? AND user_id = ?",
+                (prompt_id, liked_id),
+            ).fetchone()
+            if not prow:
+                msg = "That prompt answer isn’t on their profile."
+                if wants_json():
+                    return jsonify({"error": msg}), 400
+                flash(msg, "error")
+                return redirect(url_for("person", user_id=liked_id))
+        else:
+            answer_value = (
+                (other.get(field) or "").strip()
+                if field in ("hours", "company", "bio")
+                else other.get(field)
+            )
+            if field in matching.CHOICES and answer_value not in matching.CHOICES[field]:
+                msg = "That answer is not on their profile."
+                if wants_json():
+                    return jsonify({"error": msg}), 400
+                flash(msg, "error")
+                return redirect(url_for("person", user_id=liked_id))
+            if field in ("hours", "company", "bio") and not answer_value:
+                msg = "That answer is empty."
+                if wants_json():
+                    return jsonify({"error": msg}), 400
+                flash(msg, "error")
+                return redirect(url_for("person", user_id=liked_id))
+
+        # Remove pass if re-engaging
+        db.execute(
+            "DELETE FROM passes WHERE passer_id = ? AND passed_id = ?",
+            (g.user["id"], liked_id),
+        )
+        db.execute(
+            """
+            INSERT INTO likes (liker_id, liked_id, field, note, prompt_answer_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(liker_id, liked_id, field) DO UPDATE SET
+                note = excluded.note,
+                prompt_answer_id = excluded.prompt_answer_id,
+                created_at = excluded.created_at
+            """,
+            (g.user["id"], liked_id, field, note, prompt_id, utc_now()),
+        )
+        db.commit()
+        is_mutual = mutual_like(db, g.user["id"], liked_id)
+        result = {
+            "ok": True,
+            "field": field,
+            "mutual": is_mutual,
+            "message": "It’s a match — private chat is unlocked." if is_mutual else "Like saved.",
+        }
+        if wants_json():
+            return jsonify(result)
+        flash(result["message"], "success")
+        return redirect(url_for("person", user_id=liked_id))
+
+    @app.route("/pass", methods=["POST"])
+    @login_required
+    @onboarding_required
+    @csrf_protect
+    def pass_profile():
+        payload = request.get_json(silent=True) if request.is_json else request.form
+        try:
+            passed_id = int(payload.get("passed_id") or payload.get("user_id"))
+        except (TypeError, ValueError, AttributeError):
+            msg = "Invalid profile."
+            if wants_json():
+                return jsonify({"error": msg}), 400
+            flash(msg, "error")
+            return redirect(url_for("discover"))
+        db = get_db()
+        guard = interaction_guard(db, passed_id)
+        if guard:
+            if wants_json():
+                return jsonify({"error": guard}), 403
+            flash(guard, "error")
+            return redirect(url_for("discover"))
+        db.execute(
+            """
+            INSERT INTO passes (passer_id, passed_id, created_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(passer_id, passed_id) DO UPDATE SET created_at = excluded.created_at
+            """,
+            (g.user["id"], passed_id, utc_now()),
+        )
+        db.commit()
+        if wants_json():
+            return jsonify({"ok": True, "message": "Passed — hidden from Discover."})
+        flash("Passed — hidden from Discover.", "info")
+        return redirect(url_for("discover"))
+
+    @app.route("/likes")
+    @login_required
+    @onboarding_required
+    def likes_inbox():
+        db = get_db()
+        hide = blocked_ids(db, g.user["id"])
+        sent = db.execute(
+            """
+            SELECT l.*, p.name AS other_name, p.photo_seed, p.photo_filename
+            FROM likes l JOIN profiles p ON p.user_id = l.liked_id
+            WHERE l.liker_id = ?
+            ORDER BY l.created_at DESC
+            """,
+            (g.user["id"],),
+        ).fetchall()
+        received = db.execute(
+            """
+            SELECT l.*, p.name AS other_name, p.photo_seed, p.photo_filename, p.user_id AS other_id
+            FROM likes l JOIN profiles p ON p.user_id = l.liker_id
+            WHERE l.liked_id = ?
+            ORDER BY l.created_at DESC
+            """,
+            (g.user["id"],),
+        ).fetchall()
+
+        received_cards = []
+        seen_incoming = set()
+        for row in received:
+            if row["liker_id"] in hide or row["liker_id"] in seen_incoming:
+                continue
+            seen_incoming.add(row["liker_id"])
+            other = fetch_profile(db, row["liker_id"], g.user["id"])
+            if not other:
+                continue
+            status = "mutual" if mutual_like(db, g.user["id"], row["liker_id"]) else "pending"
+            received_cards.append(
+                {
+                    "user_id": row["liker_id"],
+                    "name": other["name"],
+                    "note": row["note"],
+                    "field": row["field"],
+                    "photo_url": photo_url_for(other),
+                    "status": status,
+                    "created_at": row["created_at"],
+                }
+            )
+
+        mutuals = []
+        for row in sent:
+            uid = row["liked_id"]
+            if uid in hide or not mutual_like(db, g.user["id"], uid):
+                continue
+            p = fetch_profile(db, uid, g.user["id"])
+            if p:
+                p["photo_url"] = photo_url_for(p)
+                mutuals.append(p)
+
+        # Deduplicate mutuals
+        seen_m = set()
+        mutual_unique = []
+        for m in mutuals:
+            if m["user_id"] in seen_m:
+                continue
+            seen_m.add(m["user_id"])
+            mutual_unique.append(m)
+
+        return render_template(
+            "likes.html",
+            sent=[dict(r) for r in sent if r["liked_id"] not in hide],
+            received=received_cards,
+            mutuals=mutual_unique,
+            titles=matching.TITLES,
+        )
+
+    # —— Safety ——
+    @app.route("/unmatch", methods=["POST"])
+    @login_required
+    @onboarding_required
+    @csrf_protect
+    def unmatch():
+        payload = request.get_json(silent=True) if request.is_json else request.form
+        try:
+            other_id = int(payload.get("user_id"))
+        except (TypeError, ValueError, AttributeError):
+            abort(400)
+        db = get_db()
+        if other_id == g.user["id"] or is_blocked(db, g.user["id"], other_id):
+            abort(403)
+        if not mutual_like(db, g.user["id"], other_id):
+            flash("No active match to remove.", "info")
+            return redirect(url_for("likes_inbox"))
+        unmatch_users(db, g.user["id"], other_id)
+        db.commit()
+        flash("Unmatched. Chat access is revoked.", "info")
+        return redirect(url_for("likes_inbox"))
+
+    @app.route("/block", methods=["POST"])
+    @login_required
+    @csrf_protect
+    def block():
+        payload = request.get_json(silent=True) if request.is_json else request.form
+        try:
+            other_id = int(payload.get("user_id"))
+        except (TypeError, ValueError, AttributeError):
+            abort(400)
+        db = get_db()
+        if other_id == g.user["id"]:
+            abort(403)
+        block_user(db, g.user["id"], other_id)
+        db.commit()
+        flash("Blocked. You’re hidden from each other.", "info")
+        return redirect(url_for("discover"))
+
+    @app.route("/report", methods=["POST"])
+    @login_required
+    @csrf_protect
+    def report():
+        payload = request.get_json(silent=True) if request.is_json else request.form
+        try:
+            other_id = int(payload.get("user_id"))
+        except (TypeError, ValueError, AttributeError):
+            abort(400)
+        reason = (payload.get("reason") or "").strip()
+        details = (payload.get("details") or "").strip()[:500]
+        if reason not in REPORT_REASONS:
+            flash("Choose a report reason.", "error")
+            return redirect(url_for("person", user_id=other_id))
+        db = get_db()
+        if other_id == g.user["id"]:
+            abort(403)
+        create_report(db, g.user["id"], other_id, reason, details)
+        db.commit()
+        flash("Report saved privately on this device. No one else was notified.", "success")
+        return redirect(url_for("discover"))
+
+    # —— Chat ——
+    @app.route("/chat")
+    @login_required
+    @onboarding_required
+    def chat_list():
+        db = get_db()
+        hide = blocked_ids(db, g.user["id"])
+        liked = db.execute(
+            "SELECT DISTINCT liked_id AS uid FROM likes WHERE liker_id = ?",
+            (g.user["id"],),
+        ).fetchall()
+        threads = []
+        for row in liked:
+            uid = row["uid"]
+            if uid in hide or not chat_allowed(db, g.user["id"], uid):
+                continue
+            other = fetch_profile(db, uid, g.user["id"])
+            if not other:
+                continue
+            last = db.execute(
+                """
+                SELECT body, created_at, sender_id FROM messages
+                WHERE (sender_id = ? AND recipient_id = ?)
+                   OR (sender_id = ? AND recipient_id = ?)
+                ORDER BY id DESC LIMIT 1
+                """,
+                (g.user["id"], uid, uid, g.user["id"]),
+            ).fetchone()
+            threads.append(
+                {
+                    "user_id": uid,
+                    "name": other["name"],
+                    "photo_url": photo_url_for(other),
+                    "last": dict(last) if last else None,
+                }
+            )
+        threads.sort(key=lambda t: (t["last"] or {}).get("created_at") or "", reverse=True)
+        return render_template("chat_list.html", threads=threads)
+
+    @app.route("/chat/<int:user_id>", methods=["GET", "POST"])
+    @login_required
+    @onboarding_required
+    @csrf_protect
+    def chat_thread(user_id):
+        db = get_db()
+        if user_id == g.user["id"] or not chat_allowed(db, g.user["id"], user_id):
+            flash("Chat unlocks after a mutual like and stays closed after unmatch or block.", "info")
+            return redirect(url_for("likes_inbox"))
+        other = fetch_profile(db, user_id, g.user["id"])
+        if not other:
+            flash("Profile not found.", "error")
+            return redirect(url_for("chat_list"))
+
+        if request.method == "POST":
+            body, err = validate_message(request.form.get("body"))
+            if err:
+                flash(err, "error")
+            else:
+                db.execute(
+                    """
+                    INSERT INTO messages (sender_id, recipient_id, body, created_at)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (g.user["id"], user_id, body, utc_now()),
+                )
+                db.commit()
+            return redirect(url_for("chat_thread", user_id=user_id))
+
+        messages = db.execute(
+            """
+            SELECT * FROM messages
+            WHERE (sender_id = ? AND recipient_id = ?)
+               OR (sender_id = ? AND recipient_id = ?)
+            ORDER BY id ASC
+            """,
+            (g.user["id"], user_id, user_id, g.user["id"]),
+        ).fetchall()
+        me = matching_dict(g.profile)
+        report = matching.compare(me, matching_dict(other))
+        intro, starter, source = agents.briefing(report)
+        other["photo_url"] = photo_url_for(other)
+        return render_template(
+            "chat.html",
+            other=other,
+            messages=[dict(m) for m in messages],
+            briefing={"intro": intro, "starter": starter, "source": source},
+            report_reasons=REPORT_REASONS,
+        )
+
+    @app.route("/demo")
+    def demo_info():
+        return render_template("demo.html")
+
+    @app.context_processor
+    def inject_globals():
+        return {
+            "app_name": "RoomieSync",
+            "brand_tag": "Flatmate",
+            "likeable_fields": LIKEABLE_FIELDS,
+            "current_user": g.user,
+            "current_profile": g.profile,
+            "prompt_catalog": PROMPT_CATALOG,
+        }
+
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    app.run(host=Config.HOST, port=Config.PORT, debug=False)

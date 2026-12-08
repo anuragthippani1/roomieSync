@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Discover{% endblock %}
+{% block main_class %}page page-wide{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>Discover</h1>
+    <p>Like a specific answer or prompt. Pass to hide. Mutual likes unlock chat.</p>
+  </div>
+  <a class="btn btn-ghost btn-small" href="{{ url_for('profile_edit') }}">Edit filters</a>
+</div>
+
+{% if cards %}
+<div class="card-stack" id="discover-stack">
+  {% for card in cards %}
+  {% set show_like_forms = true %}
+  {% include "_card.html" %}
+  {% endfor %}
+</div>
+{% else %}
+<div class="panel empty" role="status">
+  <p>No one left in Discover with your filters. Check <a href="{{ url_for('likes_inbox') }}">Likes You</a> or widen rent/dealbreakers.</p>
+  <a class="btn btn-ghost" href="{{ url_for('demo_info') }}">Demo accounts</a>
+</div>
+{% endif %}
+{% endblock %}

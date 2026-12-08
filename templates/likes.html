@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Likes You{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>Likes You</h1>
+    <p>Incoming likes, pending status, and mutual matches.</p>
+  </div>
+</div>
+
+<section class="panel" style="margin-bottom:1rem">
+  <h2 style="margin:0 0 0.75rem;font-family:var(--font-display);font-size:1.25rem">Matches</h2>
+  {% if mutuals %}
+  <ul class="list-plain">
+    {% for m in mutuals %}
+    <li class="list-item">
+      <div style="display:flex;gap:0.75rem;align-items:center">
+        <img class="avatar" src="{{ m.photo_url }}" alt="">
+        <div>
+          <strong>{{ m.name }}</strong>
+          <span class="hint" style="display:block">{{ m.city }}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+        <a class="btn btn-small btn-primary" href="{{ url_for('chat_thread', user_id=m.user_id) }}">Chat</a>
+        <form method="post" action="{{ url_for('unmatch') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="user_id" value="{{ m.user_id }}">
+          <button class="btn btn-small btn-danger" type="submit">Unmatch</button>
+        </form>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint" style="margin:0">No mutual matches yet.</p>
+  {% endif %}
+</section>
+
+<section class="panel" style="margin-bottom:1rem">
+  <h2 style="margin:0 0 0.75rem;font-family:var(--font-display);font-size:1.25rem">Likes you</h2>
+  {% if received %}
+  <ul class="list-plain">
+    {% for item in received %}
+    <li class="list-item">
+      <div style="display:flex;gap:0.75rem;align-items:center;min-width:0">
+        <img class="avatar" src="{{ item.photo_url }}" alt="">
+        <div style="min-width:0">
+          <a href="{{ url_for('person', user_id=item.user_id) }}"><strong>{{ item.name }}</strong></a>
+          <span class="hint" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+            Liked {{ item.field }}{% if item.note %} — “{{ item.note }}”{% endif %}
+          </span>
+        </div>
+      </div>
+      <span class="status-pill {% if item.status != 'mutual' %}pending{% endif %}">
+        {{ 'Match' if item.status == 'mutual' else 'Pending' }}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty" style="margin:0">No incoming likes yet.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2 style="margin:0 0 0.75rem;font-family:var(--font-display);font-size:1.2rem">You sent</h2>
+  {% if sent %}
+  <ul class="list-plain">
+    {% for like in sent %}
+    <li class="list-item">
+      <span><a href="{{ url_for('person', user_id=like.liked_id) }}">{{ like.other_name }}</a> · {{ like.field }}{% if like.note %}: “{{ like.note }}”{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="hint">No likes sent yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

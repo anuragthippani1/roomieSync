@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ card.name }}{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>{{ card.name }}</h1>
+    <p>Like a specific answer. Mutual likes unlock private chat.</p>
+  </div>
+  <a class="btn btn-ghost btn-small" href="{{ url_for('discover') }}">Back</a>
+</div>
+
+{% set show_like_forms = true %}
+{% include "_card.html" %}
+
+{% if incoming %}
+<section class="panel" style="margin-top:1.25rem">
+  <h2 style="margin:0 0 0.75rem;font-family:var(--font-display);font-size:1.25rem">Likes they’ve sent you</h2>
+  <ul class="list-plain">
+    {% for like in incoming %}
+    <li class="list-item">
+      <span>{{ like.field }}{% if like.note %} — “{{ like.note }}”{% endif %}</span>
+      <span class="hint">{{ like.created_at }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="safety-box">
+  <h2 style="margin:0 0 0.5rem;font-family:var(--font-display);font-size:1.1rem">Safety</h2>
+  <p class="hint">Blocks hide both of you everywhere. Reports are stored only on this Mac — nobody is notified.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:0.5rem;margin-top:0.75rem">
+    <form method="post" action="{{ url_for('block') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="user_id" value="{{ card.user_id }}">
+      <button class="btn btn-danger btn-small" type="submit">Block</button>
+    </form>
+  </div>
+  <form method="post" action="{{ url_for('report') }}" style="margin-top:0.85rem">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="user_id" value="{{ card.user_id }}">
+    <label>Report reason
+      <select name="reason" required>
+        {% for r in report_reasons %}
+        <option value="{{ r }}">{{ r }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Details (optional)
+      <textarea name="details" maxlength="500" placeholder="What happened?"></textarea>
+    </label>
+    <button class="btn btn-ghost btn-small" type="submit">Save local report</button>
+  </form>
+</section>
+{% endblock %}

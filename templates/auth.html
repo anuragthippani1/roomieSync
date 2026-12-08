@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Sign up' if mode == 'signup' else 'Sign in' }}{% endblock %}
+{% block content %}
+<section class="panel auth-panel">
+  <h1>{{ 'Create account' if mode == 'signup' else 'Welcome back' }}</h1>
+  <p class="hint" style="margin-top:0">
+    {% if mode == 'signup' %}
+    Local accounts only. Use any email format — nothing is sent externally.
+    {% else %}
+    Demo access is local-only. Passwords are on the demo page.
+    {% endif %}
+  </p>
+  <form method="post" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Email
+      <input type="email" name="email" required autocomplete="username" maxlength="120">
+    </label>
+    <label>Password
+      <input type="password" name="password" required autocomplete="{{ 'new-password' if mode == 'signup' else 'current-password' }}" minlength="8" maxlength="128">
+      {% if mode == 'signup' %}<span class="hint">At least 8 characters.</span>{% endif %}
+    </label>
+    <button class="btn btn-primary" type="submit" style="width:100%">
+      {{ 'Sign up' if mode == 'signup' else 'Sign in' }}
+    </button>
+  </form>
+  <p style="margin-top:1rem;color:var(--ink-soft);font-size:0.92rem">
+    {% if mode == 'signup' %}
+    Already have an account? <a href="{{ url_for('login') }}">Sign in</a>
+    {% else %}
+    New here? <a href="{{ url_for('signup') }}">Create an account</a>
+    {% endif %}
+  </p>
+</section>
+{% endblock %}

@@ -1,0 +1,102 @@
+{# Expects: card, show_like_forms (bool) #}
+<article class="profile-card" data-user-id="{{ card.user_id }}">
+  {% if card.photo_url %}
+  <img class="profile-photo" src="{{ card.photo_url }}" alt="Photo for {{ card.name }}" loading="lazy" width="640" height="800">
+  {% endif %}
+  <div class="profile-hero">
+    <h2>{{ card.name }}</h2>
+    <p class="meta">
+      {{ card.city }}{% if card.area %} · {{ card.area }}{% endif %}
+      · ${{ card.min_rent }}–{{ card.max_rent }}
+      · move {{ card.move_date }}
+    </p>
+    {% if card.score is defined %}
+    <span class="score-pill">{{ card.score }} points · explained below</span>
+    {% endif %}
+    {% if card.is_mutual %}
+    <p style="margin:0.6rem 0 0"><a class="btn btn-small btn-clay" href="{{ url_for('chat_thread', user_id=card.user_id) }}">Open private chat</a></p>
+    {% endif %}
+  </div>
+
+  {% for prompt in card.prompts %}
+  <div class="prompt-answer">
+    <p class="answer-title">{{ prompt.title }}</p>
+    <p class="answer-value">{{ prompt.answer }}</p>
+    {% if show_like_forms %}
+    <div class="like-row">
+      {% if prompt.liked %}
+      <span class="liked-badge">You liked this</span>
+      {% else %}
+      <form class="like-form" method="post" action="{{ url_for('like') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="liked_id" value="{{ card.user_id }}">
+        <input type="hidden" name="field" value="prompt">
+        <input type="hidden" name="prompt_answer_id" value="{{ prompt.id }}">
+        <input type="text" name="note" maxlength="280" placeholder="Optional note" aria-label="Note with like">
+        <button class="btn btn-small btn-primary" type="submit">Like</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% for answer in card.answers %}
+  <div class="answer">
+    <p class="answer-title">{{ answer.title }}</p>
+    <p class="answer-value">{{ answer.value }}</p>
+    {% if show_like_forms %}
+    <div class="like-row">
+      {% if answer.liked %}
+      <span class="liked-badge">You liked this</span>
+      {% else %}
+      <form class="like-form" method="post" action="{{ url_for('like') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="liked_id" value="{{ card.user_id }}">
+        <input type="hidden" name="field" value="{{ answer.field }}">
+        <input type="text" name="note" maxlength="280" placeholder="Optional note" aria-label="Note with like">
+        <button class="btn btn-small btn-primary" type="submit">Like</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+
+  {% if show_like_forms and not card.is_mutual %}
+  <div class="card-actions">
+    <form method="post" action="{{ url_for('pass_profile') }}" class="pass-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="passed_id" value="{{ card.user_id }}">
+      <button class="btn btn-ghost btn-small" type="submit">Pass</button>
+    </form>
+    <a class="btn btn-ghost btn-small" href="{{ url_for('person', user_id=card.user_id) }}">Open</a>
+  </div>
+  {% endif %}
+
+  {% if card.briefing %}
+  <div class="explain">
+    <h3>Why this match</h3>
+    <p style="margin:0">{{ card.briefing.intro }}</p>
+    {% if card.matches %}
+    <ul class="chip-list">
+      {% for title, value in card.matches %}
+      <li class="chip">{{ title }}: {{ value }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if card.tension %}
+    <p style="margin:0.5rem 0 0;font-size:0.92rem">Potential friction to discuss (not a judgment):</p>
+    <ul class="chip-list">
+      {% for title, a, b, q in card.tension %}
+      <li class="chip chip-warn">{{ title }}: {{ a }} vs {{ b }}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% if card.budget %}
+    <p class="hint">Overlapping budget: ${{ card.budget[0] }}–{{ card.budget[1] }}</p>
+    {% endif %}
+    <p class="starter"><strong>Conversation starter</strong> ({{ card.briefing.source }}): {{ card.briefing.starter }}</p>
+  </div>
+  {% endif %}
+</article>

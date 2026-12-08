@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Demo accounts{% endblock %}
+{% block content %}
+<div class="section-head">
+  <div>
+    <h1>Demo flow (V2)</h1>
+    <p>All passwords: <code>demo1234</code>. Demo accounts stay on this Mac only.</p>
+  </div>
+</div>
+<section class="panel">
+  <ol>
+    <li>Sign in as <strong>alex@demo.local</strong>.</li>
+    <li>Open <strong>Discover</strong> — cards show local illustrations and custom prompts.</li>
+    <li><strong>Like</strong> a prompt or habit answer on Casey (optional note), or <strong>Pass</strong> someone else.</li>
+    <li>Sign out → sign in as <strong>casey@demo.local</strong> → open <strong>Likes You</strong> → like Alex back.</li>
+    <li>Open <strong>Chat</strong>. Try <strong>Unmatch</strong> (revokes chat) or <strong>Block</strong> / <strong>Report</strong> (local only).</li>
+    <li>New signup: propose habits from a note, add prompts, optional photo upload, then save.</li>
+  </ol>
+  <p class="hint">Other demos: jordan@demo.local, sam@demo.local, riley@demo.local.</p>
+  <a class="btn btn-primary" href="{{ url_for('login') }}">Sign in</a>
+</section>
+{% endblock %}
