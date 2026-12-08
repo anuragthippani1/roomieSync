@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Your account and photos{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Your account and photos</h1>
+  <p>Remove a photo without losing the rest of your profile or flat listing.</p>
+  {% if has_profile_photo %}
+  <form method="post" action="{{ url_for('beta_safety.remove_profile_photo') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn btn-ghost" type="submit">Remove profile photo</button>
+  </form>
+  {% else %}
+  <p>You don't have an uploaded profile photo.</p>
+  {% endif %}
+  {% if flat_photos %}
+  <h2>Flat photos</h2>
+  <ul>
+    {% for photo in flat_photos %}
+    <li>
+      <a href="{{ url_for('media_flat_photo', flat_id=photo.flat_id, filename=photo.filename) }}">View photo {{ loop.index }} for {{ photo.title }}</a>
+      <form method="post" action="{{ url_for('beta_safety.remove_flat_photo', photo_id=photo.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-ghost" type="submit">Remove flat photo {{ loop.index }}</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+<section class="panel">
+  <h2>Delete your account</h2>
+  <p>This permanently removes your account, profile, flat listings, uploaded photos, and messages from RoomieSync. You can't undo this.</p>
+  <form method="post" action="{{ url_for('beta_safety.remove_account') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Current password
+      <input type="password" name="password" autocomplete="current-password" maxlength="128" required>
+    </label>
+    <button class="btn btn-ghost" type="submit">Permanently delete my account</button>
+  </form>
+</section>
+{% endblock %}

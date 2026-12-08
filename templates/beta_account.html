@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set headings = {
+  "verify": "Verify your email", "verify_sign_in": "Sign in to verify your email", "confirm_verify": "Confirm your email", "verified": "Email verified",
+  "expired_verify": "Verification link expired", "expired_reset": "Reset link expired",
+  "forgot": "Reset your password", "reset": "Choose a new password"
+} %}
+{% block title %}{{ headings[mode] }}{% endblock %}
+{% block content %}
+<section class="panel auth-panel">
+  <h1>{{ headings[mode] }}</h1>
+  {% if mode == "verify" %}
+    <p>We'll send a link to the email you used for RoomieSync.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-primary" type="submit">Send verification link</button>
+    </form>
+    <p class="hint"><a href="{{ url_for('index') }}">Back to RoomieSync</a></p>
+  {% elif mode == "verify_sign_in" %}
+    <p>Sign in to the RoomieSync account that requested this link, then reopen the link in your email.</p>
+    <p><a href="{{ url_for('login') }}">Sign in</a></p>
+  {% elif mode == "confirm_verify" %}
+    <p>Confirm that this email belongs to your RoomieSync account.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button class="btn btn-primary" type="submit">Confirm email</button>
+    </form>
+  {% elif mode == "verified" %}
+    <p>You're all set. <a href="{{ url_for('index') }}">Back to RoomieSync</a>.</p>
+  {% elif mode == "expired_verify" %}
+    <p>This link has expired or already been used. <a href="{{ url_for('beta_accounts.verify') }}">Request a new verification link</a>.</p>
+  {% elif mode == "expired_reset" %}
+    <p>This link has expired or already been used. <a href="{{ url_for('beta_accounts.forgot') }}">Request a new reset link</a>.</p>
+  {% elif mode == "forgot" %}
+    <p>Enter the email you used to sign up for RoomieSync.</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Email<input type="email" name="email" autocomplete="email" maxlength="120" required></label>
+      <button class="btn btn-primary" type="submit">Send reset link</button>
+    </form>
+    <p class="hint"><a href="{{ url_for('login') }}">Back to sign in</a></p>
+  {% elif mode == "reset" %}
+    {% if error %}<p class="flash flash-error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>New password<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      <label>Confirm password<input type="password" name="password_confirm" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      <button class="btn btn-primary" type="submit">Save new password</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,4 +1,38 @@
 (() => {
+  const copyInvite = document.querySelector("[data-invite-link]");
+  if (copyInvite) {
+    const link = new URL(copyInvite.dataset.inviteLink, window.location.origin).href;
+    const status = document.querySelector("[data-invite-status]");
+    const manual = document.querySelector("[data-invite-fallback]");
+    const showManualCopy = () => {
+      const input = manual.querySelector("input");
+      input.value = link;
+      manual.hidden = false;
+      input.focus();
+      input.select();
+      status.textContent = "Select and copy the link above.";
+    };
+    copyInvite.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        status.textContent = "Invite link copied.";
+      } catch {
+        showManualCopy();
+      }
+    });
+    const share = document.querySelector("[data-invite-share]");
+    if (share && navigator.share) {
+      share.hidden = false;
+      share.addEventListener("click", async () => {
+        try {
+          await navigator.share({ title: "RoomieSync Hyderabad beta", url: link });
+        } catch (error) {
+          if (error.name !== "AbortError") showManualCopy();
+        }
+      });
+    }
+  }
+
   const csrf = () =>
     document.querySelector('meta[name="csrf-token"]')?.content ||
     document.querySelector('input[name="csrf_token"]')?.value ||

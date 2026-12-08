@@ -84,3 +84,25 @@ def test_real_profile_photo_survives_restart(tmp_path):
     response = client.get(f"/media/profile/{uid}")
     assert response.status_code == 200
     assert response.mimetype == "image/jpeg"
+
+
+def test_neighborhood_invite_prefills_but_stays_editable(tmp_path):
+    from tests.test_flats import PROFILE_BASE
+
+    app = beta_app(tmp_path)
+    first = app.test_client()
+    page = first.get("/signup?area=Madhapur")
+    assert b'Looking around <strong>Madhapur</strong>' in page.data
+    credentials = {"email": "invite-user@example.test", "password": "test-only-password"}
+    assert post_form(first, "/signup?area=Madhapur", credentials).status_code == 302
+    onboarding = first.get("/onboarding")
+    assert b'name="area" value="Madhapur"' in onboarding.data
+    assert post_form(first, "/onboarding", {
+        **PROFILE_BASE, "area": "Gachibowli", "name": "Scratch profile", "housing_status": "seeker"
+    }).status_code == 302
+    discover = first.get("/discover")
+    assert b"No matches around Gachibowli yet" in discover.data
+    assert b'/signup?area=Gachibowli' in discover.data
+    assert b"invite-user@example.test" not in discover.data
+    second = app.test_client()
+    assert b"Looking around" not in second.get("/signup?area=Apartment-42").data

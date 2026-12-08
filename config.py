@@ -28,6 +28,7 @@ def _local_dirs():
 if os.environ.get("ROOMIESYNC_HOSTED_BETA") == "1":
     class Config:
         HOSTED_BETA = True
+        BETA_MODERATOR_EMAILS = os.environ.get("ROOMIESYNC_MODERATOR_EMAILS", "")
         PUBLIC_DEMO = False
         SECRET_KEY = os.environ.get("ROOMIESYNC_SECRET")
         DATABASE = None  # Hosted beta must not fall back to an ephemeral DB.

@@ -8,7 +8,10 @@
     <p>One feed of people. Badges show who’s looking for a flat vs who has a flat. Like an answer; mutual likes unlock chat.</p>
   </div>
   {% if not public_demo %}
-  <a class="btn btn-ghost btn-small" href="{{ url_for('profile_edit') }}">Edit filters</a>
+  <div class="cta-row">
+    {% if hosted_beta %}<a class="btn btn-ghost btn-small" href="#invite-friend">Invite a friend</a>{% endif %}
+    <a class="btn btn-ghost btn-small" href="{{ url_for('profile_edit') }}">Edit filters</a>
+  </div>
   {% else %}
   <a class="btn btn-ghost btn-small" href="{{ url_for('public_demo_home') }}">Personas</a>
   {% endif %}
@@ -24,11 +27,25 @@
 {% else %}
 <div class="panel empty" role="status">
   {% if hosted_beta %}
-  <p>No matching profiles yet. Check back as more people join or <a href="{{ url_for('profile_edit') }}">edit your filters</a>.</p>
+  <h2>No matches {{ "around " ~ invite_area if invite_area else "in Hyderabad" }} yet</h2>
+  <p>You can <a href="{{ url_for('profile_edit') }}">widen your filters</a> or invite someone who’s also looking nearby.</p>
   {% else %}
   <p>No one left in Discover with your filters. Check <a href="{{ url_for('likes_inbox') }}">Likes You</a> or widen rent/dealbreakers.</p>
   <a class="btn btn-ghost" href="{{ url_for('demo_info') }}">Demo accounts</a>
   {% endif %}
 </div>
+{% endif %}
+{% if hosted_beta %}
+<section class="panel invite-panel" id="invite-friend" aria-labelledby="invite-title">
+  <h2 id="invite-title">Invite a friend{{ " near " ~ invite_area if invite_area else "" }}</h2>
+  <p>Know someone looking for a flat or a flatmate? Share this signup link. It doesn’t include your name or profile.</p>
+  <div class="cta-row">
+    <button class="btn btn-primary" type="button" data-invite-link="{{ invite_path }}">Copy invite link</button>
+    <button class="btn btn-ghost" type="button" data-invite-share hidden>Share</button>
+    <a class="linkish" href="{{ invite_path }}">Open signup link</a>
+  </div>
+  <label data-invite-fallback hidden>Copy this link <input type="url" readonly></label>
+  <p class="hint" data-invite-status role="status"></p>
+</section>
 {% endif %}
 {% endblock %}

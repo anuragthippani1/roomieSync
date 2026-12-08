@@ -92,12 +92,11 @@ Includes seeker/host badges, host flat grouping/photos, host-only media, non-des
 - CSRF on all mutations (forms + JSON).
 - Local photos: JPEG/PNG only, metadata stripped, authorized reads.
 
-## Still needed before a real public product launch
+## Before a wider launch
 
-- Stable multi-instance secrets, HTTPS cookie flags, rate limits, abuse review
-- Real identity/verification and moderation beyond local reports
-- Durable storage/backups (Render free disks are ephemeral)
-- Legal/privacy review — PUBLIC DEMO is a sandbox preview, not production housing matching
+- Configure and verify transactional email delivery and enable the private review queue.
+- Keep regular backups and test restoration.
+- Review moderation procedures and privacy terms; email verification is not identity verification.
 
 ### Free hosted beta (optional)
 
@@ -109,3 +108,18 @@ and signup flow, set `ROOMIESYNC_HOSTED_BETA=1`. Without this flag the public
 preview stays in place. The hosted beta never seeds fictional accounts, uses a
 different session cookie, and stores validated photos and account data in Turso
 rather than on Render’s temporary filesystem.
+
+### Beta account and community tools
+
+Discover offers a shareable signup link. For supported Hyderabad neighborhoods,
+the link prefills an editable area and contains no account ID or profile details.
+Members can remove their profile photo, individual flat photos, or their account
+through **Profile → Manage or delete your data**.
+
+Email verification and password reset are enabled only after setting a verified
+sender in `ROOMIESYNC_EMAIL_FROM` and either `ROOMIESYNC_BREVO_API_KEY` (preferred
+when both are set) or `ROOMIESYNC_RESEND_API_KEY`, as private Render environment
+variables. `ROOMIESYNC_PUBLIC_ORIGIN` can override the HTTPS public URL used in
+email links. Set `ROOMIESYNC_MODERATOR_EMAILS` to a comma-separated allowlist for
+the private report queue. A moderator must sign in and verify ownership of an
+allowlisted email; the flag alone never grants access.

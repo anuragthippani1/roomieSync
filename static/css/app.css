@@ -640,3 +640,7 @@ textarea { min-height: 110px; resize: vertical; }
 @media (min-width: 761px) {
   body { padding-bottom: 0; }
 }
+
+.invite-panel { margin-top: 1.25rem; scroll-margin-top: 1.25rem; }
+.invite-panel [hidden] { display: none; }
+.invite-panel h2 { margin-top: 0; }

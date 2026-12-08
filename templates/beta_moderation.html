@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Report review{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Report review</h1>
+  <p>Private to authorised moderators. Marking a report reviewed does not remove the report or take action on an account.</p>
+  {% if reports %}
+  <ul>
+    {% for report in reports %}
+    <li>
+      <h2>Report #{{ report.id }}: {{ report.reason }}</h2>
+      <p>{{ report.reporter_name }} (#{{ report.reporter_id }}) reported {{ report.reported_name }} (#{{ report.reported_id }}). <time datetime="{{ report.created_at }}">{{ report.created_at | ist }}</time></p>
+      {% if report.details %}<p>{{ report.details }}</p>{% endif %}
+      {% if report.reviewed_at %}
+      <p>Reviewed <time datetime="{{ report.reviewed_at }}">{{ report.reviewed_at | ist }}</time></p>
+      {% else %}
+      <form method="post" action="{{ url_for('beta_safety.review_report', report_id=report.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn btn-ghost" type="submit">Mark report #{{ report.id }} reviewed</button>
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>No reports on this page.</p>
+  {% endif %}
+  {% if page > 1 %}<a href="{{ url_for('beta_safety.moderation', page=page - 1) }}">Previous page</a>{% endif %}
+  {% if has_next %}<a href="{{ url_for('beta_safety.moderation', page=page + 1) }}">Next page</a>{% endif %}
+</section>
+{% endblock %}

@@ -33,4 +33,14 @@
   {% include "_profile_form.html" %}
   <button class="btn btn-primary" type="submit">Save profile</button>
 </form>
+{% if hosted_beta %}
+<section class="panel invite-panel" aria-label="Account tools">
+  <h2>Account tools</h2>
+  {% if beta_email_enabled %}
+  <p>{% if beta_email_verified %}Your email is verified.{% else %}<a href="{{ url_for('beta_accounts.verify') }}">Verify your email</a>{% endif %}</p>
+  {% endif %}
+  <p><a href="{{ url_for('beta_safety.manage') }}">Manage or delete your data</a></p>
+  {% if beta_moderator %}<p><a href="{{ url_for('beta_safety.moderation') }}">Private report queue</a></p>{% endif %}
+</section>
+{% endif %}
 {% endblock %}

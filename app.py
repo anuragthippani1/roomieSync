@@ -22,6 +22,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import secrets
 
 import agents
+import beta_accounts
+from beta_safety import register_beta_safety
 import matching
 import public_demo
 from config import Config
@@ -76,6 +78,19 @@ from validators import (
     validate_password,
     validate_profile,
 )
+
+
+# Only known neighborhood names enter shareable links, never free-form addresses.
+BETA_AREAS = {
+    name.casefold(): name for name in (
+        "Madhapur", "Gachibowli", "Kondapur", "HITEC City", "Jubilee Hills",
+        "Kukatpally", "Manikonda", "Financial District", "Nanakramguda",
+    )
+}
+
+
+def invite_area(value):
+    return BETA_AREAS.get((value or "").strip().casefold())
 
 
 def create_app(test_config=None):
@@ -165,6 +180,10 @@ def create_app(test_config=None):
         if not user:
             session.pop("user_id", None)
             return
+        if hosted_beta and not beta_accounts.session_is_current(db, uid):
+            session.clear()
+            ensure_csrf_token()
+            return
         g.user = dict(user)
         profile = db.execute(
             "SELECT p.*, u.is_demo FROM profiles p JOIN users u ON u.id = p.user_id WHERE p.user_id = ?",
@@ -235,7 +254,7 @@ def create_app(test_config=None):
         from threading import Lock
         from time import monotonic
 
-        auth_attempts = {"login": deque(), "signup": deque()}
+        auth_attempts = {"login": deque(), "signup": deque(), "beta_accounts.forgot": deque()}
         auth_lock = Lock()
 
         @app.before_request
@@ -256,7 +275,7 @@ def create_app(test_config=None):
         def set_beta_headers(response):
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
-            response.headers["Referrer-Policy"] = "same-origin"
+            response.headers.setdefault("Referrer-Policy", "same-origin")
             if request.endpoint != "static":
                 response.headers["Cache-Control"] = "private, no-store"
             return response
@@ -737,21 +756,22 @@ def create_app(test_config=None):
     @app.route("/signup", methods=["GET", "POST"])
     @csrf_protect
     def signup():
+        referral_area = invite_area(request.values.get("area")) if hosted_beta else None
         if g.user and request.method == "GET":
             return redirect(url_for("index"))
         if request.method == "GET":
-            return render_template("auth.html", mode="signup")
+            return render_template("auth.html", mode="signup", referral_area=referral_area)
 
         email, email_err = validate_email(request.form.get("email"))
         pw_err = validate_password(request.form.get("password"))
         if email_err or pw_err:
             flash(email_err or pw_err, "error")
-            return render_template("auth.html", mode="signup"), 400
+            return render_template("auth.html", mode="signup", referral_area=referral_area), 400
 
         db = get_db()
         if db.execute("SELECT id FROM users WHERE email = ?", (email,)).fetchone():
             flash("An account with that email already exists.", "error")
-            return render_template("auth.html", mode="signup"), 400
+            return render_template("auth.html", mode="signup", referral_area=referral_area), 400
 
         now = utc_now()
         cur = db.execute(
@@ -767,7 +787,13 @@ def create_app(test_config=None):
         session.clear()
         ensure_csrf_token()
         session["user_id"] = uid
+        if hosted_beta:
+            beta_accounts.record_login(db, uid)
+        if referral_area:
+            session["referral_area"] = referral_area
         flash("Welcome. Tell us how you like to live — nothing is inferred.", "success")
+        if beta_accounts.email_enabled(app):
+            return redirect(url_for("beta_accounts.verify", new="1"))
         return redirect(url_for("onboarding"))
 
     @app.route("/login", methods=["GET", "POST"])
@@ -792,6 +818,8 @@ def create_app(test_config=None):
         session.clear()
         ensure_csrf_token()
         session["user_id"] = user["id"]
+        if hosted_beta:
+            beta_accounts.record_login(db, user["id"])
         next_url = request.args.get("next") or url_for("index")
         if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
             next_url = url_for("index")
@@ -836,12 +864,17 @@ def create_app(test_config=None):
                     ),
                     400,
                 )
+            session.pop("referral_area", None)
             flash("Profile saved. Browse people who match your stated preferences.", "success")
             return redirect(url_for("discover"))
 
+        profile = dict(g.profile or {})
+        if hosted_beta and not profile.get("onboarding_complete"):
+            profile["city"] = profile.get("city") or "Hyderabad"
+            profile["area"] = profile.get("area") or session.get("referral_area") or ""
         return render_template(
             "onboarding.html",
-            profile=g.profile or {},
+            profile=profile,
             choices=matching.CHOICES,
             titles=matching.TITLES,
             prompt_catalog=PROMPT_CATALOG,
@@ -978,7 +1011,12 @@ def create_app(test_config=None):
             cards.append(card)
 
         cards.sort(key=lambda c: (-c["score"], c["name"]))
-        return render_template("discover.html", cards=cards, titles=matching.TITLES)
+        area = invite_area(g.profile.get("area")) if hosted_beta else None
+        invite_path = url_for("signup", **({"area": area} if area else {}))
+        return render_template(
+            "discover.html", cards=cards, titles=matching.TITLES, invite_area=area,
+            invite_path=invite_path,
+        )
 
     @app.route("/people/<int:user_id>")
     @login_required
@@ -1627,6 +1665,8 @@ def create_app(test_config=None):
             ),
         }
 
+    beta_accounts.init_app(app)
+    register_beta_safety(app, login_required)
     return app
 
 
