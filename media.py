@@ -269,3 +269,30 @@ def static_illustration_url(filename: str) -> str | None:
     if not filename or "/" in filename or "\\" in filename or ".." in filename:
         return None
     return f"illustrations/{filename}"
+
+
+def normalize_beta_photo(file_storage):
+    """Re-encode a bounded image, returning JPEG bytes without metadata."""
+    if file_storage is None or not file_storage.filename:
+        return None, None
+    if not pillow_available():
+        return None, "Photo uploads are temporarily unavailable."
+    raw = file_storage.read(MAX_UPLOAD_BYTES + 1)
+    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+        return None, "Each photo must be under 1.5MB."
+    from PIL import Image, ImageOps
+
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            if image.format not in ALLOWED_FORMATS or image.width * image.height > 16_000_000:
+                return None, "Use a JPEG or PNG photo under 16 megapixels."
+            image = ImageOps.exif_transpose(image)
+            image.thumbnail((900, 900))
+            output = io.BytesIO()
+            image.convert("RGB").save(output, format="JPEG", quality=78, optimize=True)
+        result = output.getvalue()
+        if len(result) > 400_000:
+            return None, "This image is too detailed; try a smaller photo."
+        return result, None
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None, "Could not decode that image. Use a JPEG or PNG file."

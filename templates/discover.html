@@ -23,8 +23,12 @@
 </div>
 {% else %}
 <div class="panel empty" role="status">
+  {% if hosted_beta %}
+  <p>No matching profiles yet. Check back as more people join or <a href="{{ url_for('profile_edit') }}">edit your filters</a>.</p>
+  {% else %}
   <p>No one left in Discover with your filters. Check <a href="{{ url_for('likes_inbox') }}">Likes You</a> or widen rent/dealbreakers.</p>
   <a class="btn btn-ghost" href="{{ url_for('demo_info') }}">Demo accounts</a>
+  {% endif %}
 </div>
 {% endif %}
 {% endblock %}

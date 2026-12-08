@@ -98,3 +98,15 @@ Includes seeker/host badges, host flat grouping/photos, host-only media, non-des
 - Real identity/verification and moderation beyond local reports
 - Durable storage/backups (Render free disks are ephemeral)
 - Legal/privacy review — PUBLIC DEMO is a sandbox preview, not production housing matching
+
+### Free hosted beta (optional)
+
+Keep the Render web service on Free and provision a **new Turso Database**
+(not a legacy libSQL database). Do not upload the local demo database. Set
+`TURSO_DATABASE_URL` (a `turso://` URL), `TURSO_AUTH_TOKEN`, and a stable random
+`ROOMIESYNC_SECRET` of at least 48 characters as private Render environment
+variables. Never commit these values. After validating the database connection
+and signup flow, set `ROOMIESYNC_HOSTED_BETA=1`. Without this flag the public
+preview stays in place. The hosted beta never seeds fictional accounts, uses a
+different session cookie, and stores validated photos and account data in Turso
+rather than on Render’s temporary filesystem.

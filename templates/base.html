@@ -15,6 +15,8 @@
     <span>{{ hyderabad_beta_label }}</span>
     <span>Fictional data only · sandbox can reset · no real signups</span>
   </div>
+  {% elif hosted_beta %}
+  <div class="public-demo-banner"><strong>Hyderabad beta</strong><span>Real profiles only</span></div>
   {% endif %}
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">
@@ -72,6 +74,8 @@
   <footer class="site-foot">
     {% if public_demo %}
     <p>PUBLIC DEMO · fictional personas · per-visitor sandbox · state may reset · {{ hyderabad_beta_label }}.</p>
+    {% elif hosted_beta %}
+    <p>Hyderabad beta · <a href="{{ url_for('privacy') }}">Privacy and safety</a></p>
     {% else %}
     <p>Local-only prototype. Preferences are stated, never inferred. Reports stay on this Mac.</p>
     {% endif %}

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from flask import (
     Flask,
+    Response,
     abort,
     flash,
     g,
@@ -47,6 +48,7 @@ from media import (
     ensure_seed_illustrations,
     flat_uploads_dir,
     pillow_available,
+    normalize_beta_photo,
     process_and_store_flat_photo,
     process_and_store_photo,
 )
@@ -83,7 +85,16 @@ def create_app(test_config=None):
         app.config.update(test_config)
         # Tests may inject SECRET_KEY; avoid rewriting the shared secret file.
 
-    public_mode = bool(app.config.get("PUBLIC_DEMO")) or public_demo.env_public_demo()
+    hosted_beta = bool(app.config.get("HOSTED_BETA"))
+    public_mode = not hosted_beta and (
+        bool(app.config.get("PUBLIC_DEMO")) or public_demo.env_public_demo()
+    )
+    if hosted_beta:
+        app.config["PUBLIC_DEMO"] = False
+        if not (app.config.get("TESTING") or (
+            app.config.get("TURSO_DATABASE_URL") and app.config.get("TURSO_AUTH_TOKEN")
+        )):
+            raise RuntimeError("Hosted beta requires durable storage.")
     if public_mode:
         app.config["PUBLIC_DEMO"] = True
         # Ephemeral secret for hosted demo — never written to disk.
@@ -122,9 +133,10 @@ def create_app(test_config=None):
             public_demo.cleanup_sandboxes(app)
         else:
             init_db(app)
-            if not app.config.get("TESTING"):
-                seed_demo_users(get_db())
-            seed_fictional_flats(get_db())
+            if not hosted_beta:
+                if not app.config.get("TESTING"):
+                    seed_demo_users(get_db())
+                seed_fictional_flats(get_db())
 
     def prepare_public_demo_request():
         """Attach per-visitor sandbox DB; never opens project instance SQLite."""
@@ -206,11 +218,48 @@ def create_app(test_config=None):
 
     @app.before_request
     def _before():
+        if hosted_beta and (
+            request.endpoint in ("public_demo_home", "public_demo_switch_persona", "demo_info")
+            or (request.endpoint == "static" and
+                (request.view_args or {}).get("filename", "").startswith("illustrations/demo-"))
+        ):
+            abort(404)
         prepare_public_demo_request()
         blocked = guard_public_demo_mutations()
         if blocked is not None:
             return blocked
         load_user()
+
+    if hosted_beta:
+        from collections import deque
+        from threading import Lock
+        from time import monotonic
+
+        auth_attempts = {"login": deque(), "signup": deque()}
+        auth_lock = Lock()
+
+        @app.before_request
+        def throttle_beta_auth():
+            if request.method != "POST" or request.endpoint not in auth_attempts:
+                return None
+            now = monotonic()
+            limit = 30 if request.endpoint == "login" else 12
+            with auth_lock:
+                attempts = auth_attempts[request.endpoint]
+                while attempts and attempts[0] <= now - 60:
+                    attempts.popleft()
+                if len(attempts) >= limit:
+                    return "Too many attempts. Try again in a minute.", 429, {"Retry-After": "60"}
+                attempts.append(now)
+
+        @app.after_request
+        def set_beta_headers(response):
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "same-origin"
+            if request.endpoint != "static":
+                response.headers["Cache-Control"] = "private, no-store"
+            return response
 
     app.context_processor(inject_csrf)
 
@@ -549,6 +598,20 @@ def create_app(test_config=None):
                 out.add(f"field:{r['field']}")
         return out
 
+    def persist_beta_photo(db, file_storage):
+        jpeg, error = normalize_beta_photo(file_storage)
+        if jpeg is None:
+            return None, error
+        filename = secrets.token_hex(24) + ".jpg"
+        db.execute("INSERT INTO uploaded_images (filename, jpeg) VALUES (?, ?)", (filename, jpeg))
+        return filename, None
+
+    def beta_image(db, filename):
+        row = db.execute("SELECT jpeg FROM uploaded_images WHERE filename = ?", (filename,)).fetchone()
+        if not row:
+            abort(404)
+        return Response(row["jpeg"], content_type="image/jpeg")
+
     def save_profile_from_form(user_id, form, files):
         data, errors = validate_profile(form, partial=False)
         prompt_answers, prompt_errors = parse_prompt_answers(form)
@@ -567,9 +630,12 @@ def create_app(test_config=None):
         ).fetchone()
 
         photo_file = files.get("photo") if files else None
-        filename, photo_err = process_and_store_photo(
-            photo_file, Path(app.config["INSTANCE_PATH"]), user_id
-        )
+        if hosted_beta:
+            filename, photo_err = persist_beta_photo(db, photo_file)
+        else:
+            filename, photo_err = process_and_store_photo(
+                photo_file, Path(app.config["INSTANCE_PATH"]), user_id
+            )
         if photo_err and filename is None and photo_file and getattr(photo_file, "filename", None):
             # Soft-fail upload when Pillow missing; hard-fail invalid images.
             if "Pillow" in photo_err:
@@ -579,7 +645,10 @@ def create_app(test_config=None):
                 return None, errors
         if filename:
             if existing and existing["photo_filename"]:
-                delete_photo_file(Path(app.config["INSTANCE_PATH"]), existing["photo_filename"])
+                if hosted_beta:
+                    db.execute("DELETE FROM uploaded_images WHERE filename = ?", (existing["photo_filename"],))
+                else:
+                    delete_photo_file(Path(app.config["INSTANCE_PATH"]), existing["photo_filename"])
             data["photo_filename"] = filename
             data["photo_seed"] = ""
 
@@ -646,6 +715,12 @@ def create_app(test_config=None):
         flash("Switched persona. Likes and chat stay in your private demo sandbox.", "success")
         return redirect(url_for("discover"))
 
+    @app.get("/privacy")
+    def privacy():
+        if not hosted_beta:
+            abort(404)
+        return render_template("beta_privacy.html")
+
     # —— Public / auth ——
     @app.route("/")
     def index():
@@ -705,6 +780,9 @@ def create_app(test_config=None):
 
         email = normalize_email(request.form.get("email"))
         password = request.form.get("password") or ""
+        if len(password) > 128 or len(email) > 120:
+            flash("Email or password is incorrect.", "error")
+            return render_template("auth.html", mode="login"), 401
         db = get_db()
         user = db.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if not user or not check_password_hash(user["password_hash"], password):
@@ -715,7 +793,7 @@ def create_app(test_config=None):
         ensure_csrf_token()
         session["user_id"] = user["id"]
         next_url = request.args.get("next") or url_for("index")
-        if not str(next_url).startswith("/"):
+        if not next_url.startswith("/") or next_url.startswith("//") or "\\" in next_url:
             next_url = url_for("index")
         return redirect(next_url)
 
@@ -850,6 +928,8 @@ def create_app(test_config=None):
         filename = row["photo_filename"]
         if "/" in filename or "\\" in filename or ".." in filename:
             abort(404)
+        if hosted_beta:
+            return beta_image(db, filename)
         folder = Path(app.config["UPLOAD_FOLDER"])
         return send_from_directory(folder, filename)
 
@@ -1463,9 +1543,12 @@ def create_app(test_config=None):
                     break
                 if not storage or not storage.filename:
                     continue
-                filename, err = process_and_store_flat_photo(
-                    storage, Path(app.config["INSTANCE_PATH"]), g.user["id"], flat_id
-                )
+                if hosted_beta:
+                    filename, err = persist_beta_photo(db, storage)
+                else:
+                    filename, err = process_and_store_flat_photo(
+                        storage, Path(app.config["INSTANCE_PATH"]), g.user["id"], flat_id
+                    )
                 if err:
                     flash(err, "error")
                     continue
@@ -1511,6 +1594,8 @@ def create_app(test_config=None):
         ).fetchone()
         if not photo:
             abort(404)
+        if hosted_beta:
+            return beta_image(db, filename)
         folder = flat_uploads_dir(Path(app.config["INSTANCE_PATH"]))
         return send_from_directory(folder, filename)
 
@@ -1524,6 +1609,7 @@ def create_app(test_config=None):
             "current_profile": g.profile,
             "prompt_catalog": PROMPT_CATALOG,
             "public_demo": bool(app.config.get("PUBLIC_DEMO")),
+            "hosted_beta": hosted_beta,
             "public_personas": getattr(g, "public_personas", []) or [],
             "hyderabad_beta_label": "Hyderabad beta — coming soon",
             "housing_statuses": HOUSING_STATUS,

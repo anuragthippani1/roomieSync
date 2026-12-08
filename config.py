@@ -25,7 +25,27 @@ def _local_dirs():
     return uploads
 
 
-if PUBLIC_DEMO_ENV:
+if os.environ.get("ROOMIESYNC_HOSTED_BETA") == "1":
+    class Config:
+        HOSTED_BETA = True
+        PUBLIC_DEMO = False
+        SECRET_KEY = os.environ.get("ROOMIESYNC_SECRET")
+        DATABASE = None  # Hosted beta must not fall back to an ephemeral DB.
+        TURSO_DATABASE_URL = os.environ.get("TURSO_DATABASE_URL")
+        TURSO_AUTH_TOKEN = os.environ.get("TURSO_AUTH_TOKEN")
+        PUBLIC_DEMO_ROOT = ""
+        HOST = "0.0.0.0"
+        PORT = int(os.environ.get("PORT") or "10000")
+        SESSION_COOKIE_NAME = "__Host-roomiesync"
+        SESSION_COOKIE_SECURE = True
+        SESSION_COOKIE_HTTPONLY = True
+        SESSION_COOKIE_SAMESITE = "Lax"
+        PERMANENT_SESSION_LIFETIME = 60 * 60 * 24 * 7
+        MAX_CONTENT_LENGTH = 7 * 1024 * 1024
+        INSTANCE_PATH = None
+        UPLOAD_FOLDER = None
+
+elif PUBLIC_DEMO_ENV:
     # Hosted/public path: never touch project instance/ or ROOMIESYNC_DB.
     _demo_root = Path(tempfile.gettempdir()) / "roomiesync_public_demo"
     _demo_root.mkdir(parents=True, exist_ok=True)

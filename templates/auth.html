@@ -4,7 +4,9 @@
 <section class="panel auth-panel">
   <h1>{{ 'Create account' if mode == 'signup' else 'Welcome back' }}</h1>
   <p class="hint" style="margin-top:0">
-    {% if mode == 'signup' %}
+    {% if hosted_beta %}
+      {% if mode == 'signup' %}Create a real account for the Hyderabad beta. Read <a href="{{ url_for('privacy') }}">what other members can see</a> before joining.{% else %}Sign in to your RoomieSync account.{% endif %}
+    {% elif mode == 'signup' %}
     Local accounts only. Use any email format — nothing is sent externally.
     {% else %}
     Demo access is local-only. Passwords are on the demo page.

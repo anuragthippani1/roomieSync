@@ -43,7 +43,23 @@ def create_sandbox():
     return create_app({"PUBLIC_DEMO": True})
 
 
-if os.environ.get("ROOMIESYNC_ENABLE_HOSTED_SANDBOX") == "1":
+def create_beta():
+    url = os.environ.get("TURSO_DATABASE_URL", "")
+    token = os.environ.get("TURSO_AUTH_TOKEN", "")
+    secret = os.environ.get("ROOMIESYNC_SECRET", "")
+    if not url.startswith("turso://") or not token.strip() or len(secret) < 48:
+        raise RuntimeError("Hosted beta needs Turso credentials and a stable secret.")
+    os.environ.pop("ROOMIESYNC_PUBLIC_DEMO", None)
+    os.environ["ROOMIESYNC_SKIP_EAGER_APP"] = "1"
+
+    from app import create_app
+
+    return create_app()
+
+
+if os.environ.get("ROOMIESYNC_HOSTED_BETA") == "1":
+    application = create_beta()
+elif os.environ.get("ROOMIESYNC_ENABLE_HOSTED_SANDBOX") == "1":
     application = create_sandbox()
 else:
     application = create_preview()

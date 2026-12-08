@@ -180,7 +180,7 @@ def migrate_to_v4(db):
     )
 
 
-def run_migrations(db):
+def run_migrations(db, *, seed_fictional=True):
     """Apply pending migrations in order. Safe to call repeatedly."""
     # Ensure base tables exist before migrating (init_db handles CREATE IF NOT EXISTS).
     ver = current_version(db)
@@ -216,7 +216,7 @@ def run_migrations(db):
         db.commit()
         ver = current_version(db)
     if ver < 5:
-        migrate_to_v5(db)
+        migrate_to_v5(db, seed_fictional=seed_fictional)
         db.execute(
             "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
             (5, utc_now()),
@@ -225,7 +225,7 @@ def run_migrations(db):
     return current_version(db)
 
 
-def migrate_to_v5(db):
+def migrate_to_v5(db, *, seed_fictional=True):
     """Seeker/host housing_status; deactivate unowned catalogue flats without deleting uploads."""
     _add_column(db, "profiles", "housing_status TEXT NOT NULL DEFAULT 'seeker'")
     # Existing users with an active owned listing → host; everyone else stays seeker.
@@ -251,7 +251,9 @@ def migrate_to_v5(db):
         WHERE owner_id IS NULL AND active = 1
         """
     )
-    # Align known demo personas after column exists.
+    # Align known demo personas only in environments that use them.
+    if not seed_fictional:
+        return
     try:
         from flats import seed_fictional_flats
 

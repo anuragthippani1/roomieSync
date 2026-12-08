@@ -4,11 +4,11 @@
 {% block content %}
 <section class="hero">
   <p class="brand-hero">RoomieSync</p>
-  <p class="lede">Match on habits you state, like the answers that matter, and unlock chat when it’s mutual — a local roommate prototype inspired by modern dating UX, not a clone.</p>
+  <p class="lede">Match on habits you state, like the answers that matter, and unlock chat when it’s mutual.</p>
   <div class="cta-row">
     <a class="btn btn-primary" href="{{ url_for('signup') }}">Create account</a>
     <a class="btn btn-ghost" href="{{ url_for('login') }}">Sign in</a>
-    <a class="btn btn-ghost" href="{{ url_for('demo_info') }}">Demo accounts</a>
+    {% if not hosted_beta %}<a class="btn btn-ghost" href="{{ url_for('demo_info') }}">Demo accounts</a>{% endif %}
   </div>
 </section>
 {% endblock %}

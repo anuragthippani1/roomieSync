@@ -76,8 +76,17 @@ def get_db():
     if "db" not in g:
         # PUBLIC DEMO may set g.database_path to a per-visitor sandbox file.
         path = getattr(g, "database_path", None) or current_app.config["DATABASE"]
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
+        target = current_app.config.get("TURSO_DATABASE_URL")
+        if current_app.config.get("HOSTED_BETA") and target:
+            import turso_serverless
+
+            conn = turso_serverless.connect(
+                target, auth_token=current_app.config["TURSO_AUTH_TOKEN"]
+            )
+            conn.row_factory = turso_serverless.Row
+        else:
+            conn = sqlite3.connect(path)
+            conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         g.db = conn
     return g.db
@@ -96,7 +105,16 @@ def init_db(app):
         db.commit()
         from migrations import run_migrations
 
-        run_migrations(db)
+        run_migrations(db, seed_fictional=not app.config.get("HOSTED_BETA"))
+        if app.config.get("HOSTED_BETA"):
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS uploaded_images "
+                "(filename TEXT PRIMARY KEY, jpeg BLOB NOT NULL)"
+            )
+            db.commit()
+            # Fail closed on misconfiguration rather than expose imported fixtures.
+            if db.execute("SELECT 1 FROM users WHERE is_demo != 0 LIMIT 1").fetchone():
+                raise RuntimeError("Hosted beta must use a separate database without demo accounts.")
 
 
 @contextmanager
