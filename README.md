@@ -2,9 +2,9 @@
 
 Local roommate-matching prototype with Hinge-inspired interaction patterns (like a specific answer/prompt with a note; mutual likes unlock chat) — original branding and roommate-focused prompts. Flask + SQLite.
 
-**[Open the live RoomieSync preview on Render](https://roomiesync-public-demo.onrender.com/)**
+**[Open the live RoomieSync Hyderabad beta](https://roomiesync-public-demo.onrender.com/)**
 
-The live site shows a Hyderabad beta coming-soon page. It has no profiles or signups. Use the local demo below to try matching and chat. The Render preview may take a moment to load on the first visit.
+The Hyderabad beta accepts real signups and never shows fictional profiles. Discover starts empty until compatible members join. Data is stored in Turso. Use the local demo below to try matching and chat with fictional accounts. The first visit may take a moment while Render wakes up.
 
 ## Product model (people Discover)
 
@@ -35,9 +35,9 @@ Do **not** set `ROOMIESYNC_PUBLIC_DEMO` for normal local use.
 
 Password for local demos: **`demo1234`** (`alex@demo.local` / Aanya · seeker ↔ `casey@demo.local` / Kabir · host with My Flat, Hyderabad, ₹ / month).
 
-## Public preview (hosted / Render)
+## Hosted modes (Render)
 
-The default Render entry serves a public preview and health check without opening a database. The fictional personas remain in the project and can be used locally.
+Without beta configuration, the Render entry serves a coming-soon page and health check without opening a database. The fictional personas remain in the project and can be used locally.
 
 ### What the optional fictional sandbox does
 
