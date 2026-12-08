@@ -85,8 +85,8 @@ def validate_profile(form, partial=False):
         except (TypeError, ValueError):
             errors.append(f"{key.replace('_', ' ').title()} must be a whole number.")
             continue
-        if amount < 0 or amount > 100_000:
-            errors.append(f"{key.replace('_', ' ').title()} looks out of range.")
+        if amount < 0 or amount > 1_000_000:
+            errors.append(f"{key.replace('_', ' ').title()} looks out of range for ₹ / month.")
         else:
             data[key] = amount
 
@@ -123,7 +123,7 @@ def profile_ready(profile):
         max_r = int(profile["max_rent"])
     except (KeyError, TypeError, ValueError):
         return False
-    return 0 <= min_r <= max_r <= 100_000 and bool(profile.get("onboarding_complete"))
+    return 0 <= min_r <= max_r <= 1_000_000 and bool(profile.get("onboarding_complete"))
 
 
 def validate_like(field, note, prompt_answer_id=None):

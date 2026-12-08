@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     sleep_strict INTEGER NOT NULL DEFAULT 0,
     bio TEXT NOT NULL DEFAULT '',
     onboarding_complete INTEGER NOT NULL DEFAULT 0,
+    budget_inr_confirmed INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
 
@@ -114,5 +115,6 @@ def row_to_profile(row):
     data["guests_strict"] = bool(data.get("guests_strict"))
     data["sleep_strict"] = bool(data.get("sleep_strict"))
     data["onboarding_complete"] = bool(data.get("onboarding_complete"))
+    data["budget_inr_confirmed"] = bool(data.get("budget_inr_confirmed", 0))
     data["is_demo"] = bool(data.get("is_demo", 0))
     return data

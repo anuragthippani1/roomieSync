@@ -4,9 +4,20 @@
 <div class="section-head">
   <div>
     <h1>Edit profile</h1>
-    <p>Changes apply to matching immediately after save.</p>
+    <p>Changes apply to matching immediately after save. Rents are ₹ per month.</p>
   </div>
 </div>
+{% if budget_needs_inr_review %}
+<div class="flash flash-info" role="status">
+  <strong>Review rent in ₹</strong> —
+  {% if legacy_usd_budget_hint %}
+  Your stored min/max ({{ format_inr_range(current_profile.min_rent, current_profile.max_rent) }}) look like a legacy non-INR band.
+  {% else %}
+  Your rent has not been confirmed as Indian rupees yet.
+  {% endif %}
+  We did <em>not</em> convert those numbers. Re-enter your ₹ / month range and save to join INR matching.
+</div>
+{% endif %}
 <form method="post" class="panel" enctype="multipart/form-data">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   {% include "_profile_form.html" %}

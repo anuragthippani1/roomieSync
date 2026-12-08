@@ -25,6 +25,13 @@ import matching
 import public_demo
 from config import Config
 from db import close_db, get_db, init_db, row_to_profile, utc_now
+from formatting import (
+    format_date_in,
+    format_inr,
+    format_inr_range,
+    format_ist_datetime,
+    looks_like_legacy_usd_budget,
+)
 from media import (
     delete_photo_file,
     ensure_seed_illustrations,
@@ -82,6 +89,17 @@ def create_app(test_config=None):
         app.config["UPLOAD_FOLDER"] = str(Path(app.config["PUBLIC_DEMO_ROOT"]) / "uploads_disabled")
 
     app.teardown_appcontext(close_db)
+
+    app.jinja_env.filters["inr"] = format_inr
+    app.jinja_env.filters["inr_range"] = (
+        lambda lo_hi, per_month=True: format_inr_range(lo_hi[0], lo_hi[1], per_month=per_month)
+        if isinstance(lo_hi, (list, tuple)) and len(lo_hi) >= 2
+        else format_inr(lo_hi)
+    )
+    app.jinja_env.filters["date_in"] = format_date_in
+    app.jinja_env.filters["ist"] = format_ist_datetime
+    app.jinja_env.globals["format_inr"] = format_inr
+    app.jinja_env.globals["format_inr_range"] = format_inr_range
 
     static_dir = Path(app.root_path) / "static"
     ensure_seed_illustrations(static_dir)
@@ -200,6 +218,18 @@ def create_app(test_config=None):
                     return redirect(url_for("public_demo_home"))
                 flash("Finish your profile before browsing matches.", "info")
                 return redirect(url_for("onboarding"))
+            if (
+                not app.config.get("PUBLIC_DEMO")
+                and g.profile
+                and not g.profile.get("budget_inr_confirmed")
+                and request.endpoint not in ("profile_edit", "onboarding", "logout")
+            ):
+                flash(
+                    "Confirm your rent in ₹ per month before INR matching. "
+                    "Stored numbers were not converted automatically.",
+                    "info",
+                )
+                return redirect(url_for("profile_edit"))
             return view(*args, **kwargs)
 
         return wrapped
@@ -312,9 +342,12 @@ def create_app(test_config=None):
             "bio": profile["bio"],
             "min_rent": profile["min_rent"],
             "max_rent": profile["max_rent"],
+            "rent_label": format_inr_range(profile["min_rent"], profile["max_rent"]),
             "move_date": profile["move_date"],
+            "move_date_label": format_date_in(profile["move_date"]),
             "gender": profile["gender"],
             "prefer": profile["prefer"],
+            "budget_inr_confirmed": bool(profile.get("budget_inr_confirmed", 1)),
             "photo_url": photo_url_for(profile),
             "answers": [],
             "prompts": prompts,
@@ -353,9 +386,18 @@ def create_app(test_config=None):
             p["liked"] = f"prompt:{p['id']}" in liked_targets
         if report:
             card["score"] = report["score"]
+            tension = []
+            for item in report["tension"]:
+                if item and item[0] == "Move-in timing" and len(item) >= 4:
+                    tension.append(
+                        (item[0], format_date_in(item[1]), format_date_in(item[2]), item[3])
+                    )
+                else:
+                    tension.append(item)
             card["matches"] = report["matches"]
-            card["tension"] = report["tension"]
+            card["tension"] = tension
             card["budget"] = report["budget"]
+            card["budget_label"] = format_inr_range(report["budget"][0], report["budget"][1])
             intro, starter, source = agents.briefing(report)
             card["briefing"] = {"intro": intro, "starter": starter, "source": source}
         return card
@@ -382,6 +424,8 @@ def create_app(test_config=None):
             return None, errors
 
         data["onboarding_complete"] = 1
+        # Saving rent through the ₹ form confirms INR — never auto-converts old integers.
+        data["budget_inr_confirmed"] = 1
         data["updated_at"] = utc_now()
         db = get_db()
         existing = db.execute(
@@ -696,6 +740,9 @@ def create_app(test_config=None):
                 continue
             other = row_to_profile(row)
             other["user_id"] = row["user_id"]
+            # Exclude profiles that have not confirmed INR budgets (legacy safety).
+            if not other.get("budget_inr_confirmed"):
+                continue
             if not matching.compatible(me, matching_dict(other)):
                 continue
             # Hide people you've already liked (they move to Likes / Matches)
@@ -1145,6 +1192,18 @@ def create_app(test_config=None):
             "public_demo": bool(app.config.get("PUBLIC_DEMO")),
             "public_personas": getattr(g, "public_personas", []) or [],
             "hyderabad_beta_label": "Hyderabad beta — coming soon",
+            "budget_needs_inr_review": bool(
+                g.profile
+                and not g.profile.get("budget_inr_confirmed")
+                and not app.config.get("PUBLIC_DEMO")
+            ),
+            "legacy_usd_budget_hint": bool(
+                g.profile
+                and not g.profile.get("budget_inr_confirmed")
+                and looks_like_legacy_usd_budget(
+                    g.profile.get("min_rent", 0), g.profile.get("max_rent", 0)
+                )
+            ),
         }
 
     return app

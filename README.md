@@ -18,7 +18,7 @@ Do **not** set `ROOMIESYNC_PUBLIC_DEMO` for normal local use.
 
 ### Local demo path
 
-Password for local demos: **`demo1234`** (`alex@demo.local` ↔ `casey@demo.local`, etc.)
+Password for local demos: **`demo1234`** (`alex@demo.local` / Aanya ↔ `casey@demo.local` / Kabir, Hyderabad, ₹ / month).
 
 ## PUBLIC DEMO (hosted / Render)
 

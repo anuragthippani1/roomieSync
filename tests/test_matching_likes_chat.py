@@ -5,12 +5,13 @@ def test_reciprocal_gender_and_city_rent_filters(app, client):
     login(client, "sam@demo.local")
     page = client.get("/discover")
     assert page.status_code == 200
-    assert b"Alex" not in page.data
+    assert b"Aanya" not in page.data
 
     login(client, "alex@demo.local")
     page = client.get("/discover")
     assert page.status_code == 200
-    assert b"Casey" in page.data
+    assert b"Kabir" in page.data
+    assert "₹".encode("utf-8") in page.data
 
 
 def test_answer_like_and_mutual_chat_permission(app, client):

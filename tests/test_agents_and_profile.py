@@ -23,8 +23,8 @@ def test_compatibility_agent_briefing_is_concrete():
         "name": "A",
         "gender": "Woman",
         "prefer": "Open to any gender",
-        "city": "Austin",
-        "area": "East Austin",
+        "city": "Hyderabad",
+        "area": "Jubilee Hills",
         "company": "",
         "hours": "",
         "work": "Hybrid",
@@ -33,8 +33,8 @@ def test_compatibility_agent_briefing_is_concrete():
         "clean": "Shared routine",
         "cooking": "Some days",
         "pets": "Pet-friendly",
-        "min_rent": 900,
-        "max_rent": 1400,
+        "min_rent": 18000,
+        "max_rent": 28000,
         "move_date": "2026-05-01",
         "guests_strict": False,
         "sleep_strict": False,
@@ -74,11 +74,11 @@ def test_profile_edit_persists(client, app):
         client,
         "/profile",
         {
-            "name": "Alex Updated",
+            "name": "Aanya Updated",
             "gender": "Nonbinary",
             "prefer": "Open to any gender",
-            "city": "Austin",
-            "area": "East Austin",
+            "city": "Hyderabad",
+            "area": "Jubilee Hills",
             "company": "Design studio",
             "hours": "10am–6pm hybrid",
             "work": "Hybrid",
@@ -87,8 +87,8 @@ def test_profile_edit_persists(client, app):
             "clean": "Shared routine",
             "cooking": "Most days",
             "pets": "Pet-friendly",
-            "min_rent": "900",
-            "max_rent": "1400",
+            "min_rent": "18000",
+            "max_rent": "28000",
             "move_date": "2026-05-01",
             "bio": "Updated bio for tests.",
             "prompt_key_1": "quiet_hours",
@@ -99,7 +99,7 @@ def test_profile_edit_persists(client, app):
     )
     assert res.status_code == 200
     page = client.get("/profile")
-    assert b"Alex Updated" in page.data
+    assert b"Aanya Updated" in page.data
     assert b"Updated bio for tests." in page.data
     assert b"Quiet after 11" in page.data
 
@@ -107,4 +107,4 @@ def test_profile_edit_persists(client, app):
 def test_dealbreaker_filters_out_sleep_mismatch(app, client):
     login(client, "jordan@demo.local")
     page = client.get("/discover")
-    assert b"Alex" not in page.data
+    assert b"Aanya" not in page.data

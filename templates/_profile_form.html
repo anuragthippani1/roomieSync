@@ -38,11 +38,12 @@
   <label>Move-in date
     <input type="date" name="move_date" value="{{ profile.move_date or '' }}" required>
   </label>
-  <label>Min rent (monthly)
-    <input type="number" name="min_rent" value="{{ profile.min_rent or 0 }}" min="0" max="100000" required>
+  <label>Min rent (₹ per month)
+    <input type="number" name="min_rent" value="{{ profile.min_rent or 0 }}" min="0" max="1000000" required step="1">
+    <span class="hint">Whole rupees only, e.g. 18000 → shown as ₹18,000/mo</span>
   </label>
-  <label>Max rent (monthly)
-    <input type="number" name="max_rent" value="{{ profile.max_rent or 0 }}" min="0" max="100000" required>
+  <label>Max rent (₹ per month)
+    <input type="number" name="max_rent" value="{{ profile.max_rent or 0 }}" min="0" max="1000000" required step="1">
   </label>
 </div>
 

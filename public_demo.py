@@ -14,6 +14,7 @@ from flask import current_app, g, session
 from werkzeug.security import generate_password_hash
 
 from db import SCHEMA, utc_now
+from formatting import future_move_in
 from migrations import run_migrations
 
 # Bounded temporary sandboxes (never under project instance/ or ROOMIESYNC_DB).
@@ -55,7 +56,7 @@ PUBLIC_PERSONAS = [
         "pets": "Pet-friendly",
         "min_rent": 18000,
         "max_rent": 28000,
-        "move_date": "2026-05-01",
+        "move_in_days": 45,
         "guests_strict": 0,
         "sleep_strict": 0,
         "bio": "Fictional demo profile — calm evenings, real kitchen, clear chore list.",
@@ -83,7 +84,7 @@ PUBLIC_PERSONAS = [
         "pets": "Pet-friendly",
         "min_rent": 20000,
         "max_rent": 30000,
-        "move_date": "2026-05-10",
+        "move_in_days": 55,
         "guests_strict": 0,
         "sleep_strict": 0,
         "bio": "Fictional demo profile — night-owl hybrid worker, weekend guests with notice.",
@@ -111,7 +112,7 @@ PUBLIC_PERSONAS = [
         "pets": "No pets",
         "min_rent": 22000,
         "max_rent": 32000,
-        "move_date": "2026-05-15",
+        "move_in_days": 60,
         "guests_strict": 0,
         "sleep_strict": 1,
         "bio": "Fictional demo profile — early riser, tidy sink, quiet weeknights.",
@@ -139,7 +140,7 @@ PUBLIC_PERSONAS = [
         "pets": "I have a pet",
         "min_rent": 16000,
         "max_rent": 26000,
-        "move_date": "2026-04-20",
+        "move_in_days": 30,
         "guests_strict": 1,
         "sleep_strict": 0,
         "bio": "Fictional demo profile — quiet remote setup with a pet; low-guest home.",
@@ -225,14 +226,15 @@ def _seed_personas(db: sqlite3.Connection) -> None:
             (persona["email"], pw, now),
         )
         uid = cur.lastrowid
+        move = persona.get("move_date") or future_move_in(int(persona.get("move_in_days", 45)))
         db.execute(
             """
             INSERT INTO profiles (
                 user_id, name, gender, prefer, city, area, company, hours, work,
                 sleep, guests, clean, cooking, pets, min_rent, max_rent, move_date,
                 guests_strict, sleep_strict, bio, onboarding_complete, updated_at,
-                photo_seed, photo_filename
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, '')
+                photo_seed, photo_filename, budget_inr_confirmed
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, '', 1)
             """,
             (
                 uid,
@@ -251,7 +253,7 @@ def _seed_personas(db: sqlite3.Connection) -> None:
                 persona["pets"],
                 persona["min_rent"],
                 persona["max_rent"],
-                persona["move_date"],
+                move,
                 persona["guests_strict"],
                 persona["sleep_strict"],
                 persona["bio"],

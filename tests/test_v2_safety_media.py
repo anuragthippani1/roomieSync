@@ -7,7 +7,7 @@ from PIL import Image
 
 from app import create_app
 from db import get_db, init_db
-from migrations import SCHEMA_VERSION, current_version, run_migrations
+from migrations import SCHEMA_VERSION, run_migrations
 from tests.conftest import login, post_form, post_json, user_id_for
 
 
@@ -105,7 +105,7 @@ def test_pass_like_unmatch_block_report(app, client):
     login(client, "casey@demo.local")
     likes_you = client.get("/likes")
     assert likes_you.status_code == 200
-    assert b"Alex" in likes_you.data
+    assert b"Aanya" in likes_you.data
     assert b"Pending" in likes_you.data or b"pending" in likes_you.data.lower()
 
     mutual = post_json(
@@ -129,7 +129,7 @@ def test_pass_like_unmatch_block_report(app, client):
     assert client.get(f"/chat/{casey}").status_code == 200
     post_form(client, "/block", {"user_id": casey}, follow_redirects=True)
     discover = client.get("/discover")
-    assert b"Casey" not in discover.data
+    assert b"Kabir" not in discover.data
     assert client.get(f"/chat/{casey}").status_code == 302
     assert client.get(f"/people/{casey}").status_code == 302
 
@@ -175,11 +175,11 @@ def test_media_authorization_and_upload(app, client, tmp_path):
         "/profile",
         data={
             "csrf_token": token,
-            "name": "Alex",
+            "name": "Aanya",
             "gender": "Nonbinary",
             "prefer": "Open to any gender",
-            "city": "Austin",
-            "area": "East Austin",
+            "city": "Hyderabad",
+            "area": "Jubilee Hills",
             "company": "Design studio",
             "hours": "10am–6pm",
             "work": "Hybrid",
@@ -188,8 +188,8 @@ def test_media_authorization_and_upload(app, client, tmp_path):
             "clean": "Shared routine",
             "cooking": "Most days",
             "pets": "Pet-friendly",
-            "min_rent": "900",
-            "max_rent": "1400",
+            "min_rent": "18000",
+            "max_rent": "28000",
             "move_date": "2026-05-01",
             "bio": "photo test",
             "photo_seed": "seed_sage",
@@ -243,7 +243,7 @@ def test_http_smoke_two_accounts(app, client):
     login(client, "casey@demo.local")
     likes = client.get("/likes")
     assert likes.status_code == 200
-    assert b"Alex" in likes.data
+    assert b"Aanya" in likes.data
     post_json(client, "/like", {"liked_id": alex, "field": "bio", "note": "smoke back"})
     chat = client.get(f"/chat/{alex}")
     assert chat.status_code == 200

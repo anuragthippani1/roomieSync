@@ -21,7 +21,7 @@
   {% for m in messages %}
   <div class="bubble {% if m.sender_id == current_user.id %}mine{% endif %}">
     {{ m.body }}
-    <time>{{ m.created_at }}</time>
+    <time>{{ m.created_at|ist }}</time>
   </div>
   {% else %}
   <p class="hint">No messages yet. Keep it about logistics and shared expectations.</p>

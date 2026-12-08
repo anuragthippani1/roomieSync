@@ -1,18 +1,20 @@
-"""Deterministic demo accounts for single-machine testing. Password: demo1234"""
+"""Deterministic local demo accounts (India). Password: demo1234. Emails kept stable for tests."""
 from werkzeug.security import generate_password_hash
 
 from db import utc_now
+from formatting import future_move_in
 
 DEMO_PASSWORD = "demo1234"
 
+# Emails unchanged for login/tests; names/locales/budgets are India-facing INR (integers).
 DEMO_USERS = [
     {
         "email": "alex@demo.local",
-        "name": "Alex",
+        "name": "Aanya",
         "gender": "Nonbinary",
         "prefer": "Open to any gender",
-        "city": "Austin",
-        "area": "East Austin",
+        "city": "Hyderabad",
+        "area": "Jubilee Hills",
         "company": "Design studio",
         "hours": "10am–6pm hybrid Tue/Thu",
         "work": "Hybrid",
@@ -21,12 +23,13 @@ DEMO_USERS = [
         "clean": "Shared routine",
         "cooking": "Most days",
         "pets": "Pet-friendly",
-        "min_rent": 900,
-        "max_rent": 1400,
-        "move_date": "2026-05-01",
+        "min_rent": 18000,
+        "max_rent": 28000,
+        "move_date": None,  # filled relative at seed time
+        "move_in_days": 45,
         "guests_strict": 0,
         "sleep_strict": 0,
-        "bio": "Looking for a calm East Austin flat with a real kitchen and soft evenings.",
+        "bio": "Looking for a calm Jubilee Hills flat with a real kitchen and soft evenings.",
         "photo_seed": "seed_sage",
         "prompts": [
             ("quiet_hours", "Around 11pm on work nights — headphones after that is fine."),
@@ -35,11 +38,11 @@ DEMO_USERS = [
     },
     {
         "email": "jordan@demo.local",
-        "name": "Jordan",
+        "name": "Jiya",
         "gender": "Woman",
         "prefer": "Open to any gender",
-        "city": "Austin",
-        "area": "East Austin",
+        "city": "Hyderabad",
+        "area": "Banjara Hills",
         "company": "Healthcare ops",
         "hours": "8am–4pm on-site",
         "work": "On-site",
@@ -48,9 +51,9 @@ DEMO_USERS = [
         "clean": "Very tidy",
         "cooking": "Some days",
         "pets": "No pets",
-        "min_rent": 1000,
-        "max_rent": 1500,
-        "move_date": "2026-05-15",
+        "min_rent": 20000,
+        "max_rent": 30000,
+        "move_in_days": 60,
         "guests_strict": 0,
         "sleep_strict": 1,
         "bio": "Early riser who likes a quiet weeknight and a tidy shared sink.",
@@ -62,11 +65,11 @@ DEMO_USERS = [
     },
     {
         "email": "sam@demo.local",
-        "name": "Sam",
+        "name": "Samar",
         "gender": "Man",
         "prefer": "Men",
-        "city": "Austin",
-        "area": "North Loop",
+        "city": "Hyderabad",
+        "area": "Gachibowli",
         "company": "Software",
         "hours": "Fully remote, flexible",
         "work": "Remote",
@@ -75,9 +78,9 @@ DEMO_USERS = [
         "clean": "Shared routine",
         "cooking": "Rarely",
         "pets": "I have a pet",
-        "min_rent": 850,
-        "max_rent": 1300,
-        "move_date": "2026-04-20",
+        "min_rent": 16000,
+        "max_rent": 26000,
+        "move_in_days": 30,
         "guests_strict": 1,
         "sleep_strict": 0,
         "bio": "Quiet remote worker with a friendly dog. Prefer a low-guest household.",
@@ -89,11 +92,11 @@ DEMO_USERS = [
     },
     {
         "email": "riley@demo.local",
-        "name": "Riley",
+        "name": "Rhea",
         "gender": "Woman",
         "prefer": "Women",
-        "city": "Austin",
-        "area": "South Congress",
+        "city": "Hyderabad",
+        "area": "Madhapur",
         "company": "Education",
         "hours": "Hybrid Mon/Wed/Fri",
         "work": "Hybrid",
@@ -102,9 +105,9 @@ DEMO_USERS = [
         "clean": "Relaxed",
         "cooking": "Most days",
         "pets": "Pet-friendly",
-        "min_rent": 1100,
-        "max_rent": 1600,
-        "move_date": "2026-06-01",
+        "min_rent": 22000,
+        "max_rent": 32000,
+        "move_in_days": 75,
         "guests_strict": 0,
         "sleep_strict": 0,
         "bio": "Cook a lot, host friends often, and want someone who enjoys a lived-in kitchen.",
@@ -116,11 +119,11 @@ DEMO_USERS = [
     },
     {
         "email": "casey@demo.local",
-        "name": "Casey",
+        "name": "Kabir",
         "gender": "Man",
         "prefer": "Open to any gender",
-        "city": "Austin",
-        "area": "East Austin",
+        "city": "Hyderabad",
+        "area": "Jubilee Hills",
         "company": "Nonprofit",
         "hours": "9–5 hybrid",
         "work": "Hybrid",
@@ -129,9 +132,9 @@ DEMO_USERS = [
         "clean": "Shared routine",
         "cooking": "Some days",
         "pets": "Pet-friendly",
-        "min_rent": 950,
-        "max_rent": 1450,
-        "move_date": "2026-05-10",
+        "min_rent": 19000,
+        "max_rent": 29000,
+        "move_in_days": 55,
         "guests_strict": 0,
         "sleep_strict": 0,
         "bio": "Night-owl hybrid worker seeking a roommate who likes weekend hangs and clear chores.",
@@ -144,8 +147,14 @@ DEMO_USERS = [
 ]
 
 
+def _demo_move_date(demo):
+    if demo.get("move_date"):
+        return demo["move_date"]
+    return future_move_in(int(demo.get("move_in_days", 45)))
+
+
 def seed_demo_users(db, force=False):
-    """Insert demo users if missing. Does not overwrite existing profile rows."""
+    """Insert demo users if missing. Does not overwrite non-demo rows."""
     existing = db.execute(
         "SELECT COUNT(*) AS c FROM users WHERE is_demo = 1"
     ).fetchone()["c"]
@@ -189,9 +198,9 @@ def seed_demo_users(db, force=False):
                 user_id, name, gender, prefer, city, area, company, hours, work,
                 sleep, guests, clean, cooking, pets, min_rent, max_rent, move_date,
                 guests_strict, sleep_strict, bio, onboarding_complete, updated_at,
-                photo_seed, photo_filename
+                photo_seed, photo_filename, budget_inr_confirmed
             ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ''
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, '', 1
             )
             """,
             (
@@ -211,7 +220,7 @@ def seed_demo_users(db, force=False):
                 demo["pets"],
                 demo["min_rent"],
                 demo["max_rent"],
-                demo["move_date"],
+                _demo_move_date(demo),
                 demo["guests_strict"],
                 demo["sleep_strict"],
                 demo["bio"],
@@ -235,17 +244,53 @@ def seed_demo_users(db, force=False):
 
 
 def enrich_demo_v2(db):
-    """Fill V2 demo extras without changing existing profile answers or uploads."""
+    """
+    Localize *demo* accounts to India INR without touching non-demo users.
+    Safe for existing is_demo rows; never converts non-demo budgets.
+    """
     now = utc_now()
+    cols = {r["name"] for r in db.execute("PRAGMA table_info(profiles)").fetchall()}
     for demo in DEMO_USERS:
         row = db.execute(
             "SELECT u.id, p.photo_seed, p.photo_filename FROM users u "
-            "JOIN profiles p ON p.user_id = u.id WHERE u.email = ?",
+            "JOIN profiles p ON p.user_id = u.id WHERE u.email = ? AND u.is_demo = 1",
             (demo["email"],),
         ).fetchone()
         if not row:
             continue
         uid = row["id"]
+        if "budget_inr_confirmed" in cols:
+            db.execute(
+                """
+                UPDATE profiles SET
+                    name = ?, city = ?, area = ?, company = ?, hours = ?, work = ?,
+                    sleep = ?, guests = ?, clean = ?, cooking = ?, pets = ?,
+                    min_rent = ?, max_rent = ?, move_date = ?, guests_strict = ?,
+                    sleep_strict = ?, bio = ?, budget_inr_confirmed = 1, updated_at = ?
+                WHERE user_id = ?
+                """,
+                (
+                    demo["name"],
+                    demo["city"],
+                    demo["area"],
+                    demo["company"],
+                    demo["hours"],
+                    demo["work"],
+                    demo["sleep"],
+                    demo["guests"],
+                    demo["clean"],
+                    demo["cooking"],
+                    demo["pets"],
+                    demo["min_rent"],
+                    demo["max_rent"],
+                    _demo_move_date(demo),
+                    demo["guests_strict"],
+                    demo["sleep_strict"],
+                    demo["bio"],
+                    now,
+                    uid,
+                ),
+            )
         if not (row["photo_seed"] or "").strip() and not (row["photo_filename"] or "").strip():
             db.execute(
                 "UPDATE profiles SET photo_seed = ? WHERE user_id = ?",

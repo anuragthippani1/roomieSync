@@ -1,7 +1,7 @@
 """Non-destructive SQLite migrations. Never drops user/profile data."""
 from db import utc_now
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 MIGRATIONS = {}
 
@@ -130,6 +130,19 @@ def current_version(db):
     return int(ver["v"] or 0)
 
 
+def migrate_to_v3(db):
+    """INR confirmation flag — never auto-converts stored rent integers."""
+    _add_column(db, "profiles", "budget_inr_confirmed INTEGER NOT NULL DEFAULT 0")
+    # Demo / fictional accounts are INR by definition once localized seeds run.
+    db.execute(
+        """
+        UPDATE profiles SET budget_inr_confirmed = 1
+        WHERE user_id IN (SELECT id FROM users WHERE is_demo = 1)
+        """
+    )
+    # Non-demo rows keep budget_inr_confirmed=0 until the user re-enters ₹ amounts.
+
+
 def run_migrations(db):
     """Apply pending migrations in order. Safe to call repeatedly."""
     # Ensure base tables exist before migrating (init_db handles CREATE IF NOT EXISTS).
@@ -139,6 +152,21 @@ def run_migrations(db):
         db.execute(
             "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
             (2, utc_now()),
+        )
+        db.commit()
+        ver = current_version(db)
+    if ver < 3:
+        # v2 may be missing on brand-new DBs that jumped via migrate_to_v2 above.
+        if "schema_version" not in {
+            r["name"] for r in db.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }:
+            migrate_to_v2(db)
+        migrate_to_v3(db)
+        db.execute(
+            "INSERT INTO schema_version (version, applied_at) VALUES (?, ?)",
+            (3, utc_now()),
         )
         db.commit()
     return current_version(db)

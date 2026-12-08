@@ -7,8 +7,8 @@
     <h2>{{ card.name }}</h2>
     <p class="meta">
       {{ card.city }}{% if card.area %} · {{ card.area }}{% endif %}
-      · ${{ card.min_rent }}–{{ card.max_rent }}
-      · move {{ card.move_date }}
+      · {{ card.rent_label or format_inr_range(card.min_rent, card.max_rent) }}
+      · move {{ card.move_date_label or (card.move_date|date_in) }}
     </p>
     {% if card.score is defined %}
     <span class="score-pill">{{ card.score }} points · explained below</span>
@@ -102,7 +102,7 @@
     </ul>
     {% endif %}
     {% if card.budget %}
-    <p class="hint">Overlapping budget: ${{ card.budget[0] }}–{{ card.budget[1] }}</p>
+    <p class="hint">Overlapping rent: {{ card.budget_label or format_inr_range(card.budget[0], card.budget[1]) }}</p>
     {% endif %}
     <p class="starter"><strong>Conversation starter</strong> ({{ card.briefing.source }}): {{ card.briefing.starter }}</p>
   </div>
